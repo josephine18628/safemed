@@ -1,0 +1,6 @@
+# Local secrets (database password, Paystack keys) — never push these
+core/env_local.php
+.env
+
+# Log files
+error/*.log

@@ -1,0 +1,6 @@
+.git
+.gitignore
+core/env_local.php
+error/*.log
+README.md
+render.yaml

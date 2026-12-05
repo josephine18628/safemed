@@ -1,0 +1,50 @@
+<?php
+// core/db_cred.php — database (TiDB Cloud) and Paystack settings.
+//
+// On Render you type these in: Dashboard -> your web service -> Environment.
+// On your own computer (XAMPP) put them in core/env_local.php instead
+// (that file is listed in .gitignore, so it never reaches GitHub).
+
+if (is_file(__DIR__ . '/env_local.php')) {
+    require_once __DIR__ . '/env_local.php';   // fills $LOCAL_ENV for local testing
+}
+
+// Reads a setting: the real environment variable first, then env_local.php, then the default.
+function env_value($name, $default = '') {
+    global $LOCAL_ENV;
+    $value = getenv($name);
+    if ($value !== false && $value !== '') {
+        return $value;
+    }
+    if (isset($LOCAL_ENV[$name]) && $LOCAL_ENV[$name] !== '') {
+        return $LOCAL_ENV[$name];
+    }
+    return $default;
+}
+
+if (!defined('DB_HOST')) {
+    // ── TiDB Cloud Starter (the ONLY database SafeMed uses) ──
+    // Instance: SafeMed (ID 10559190293771899388), database: safemed.
+    // Host and username are not secret, so they are written here.
+    // The PASSWORD is secret: it is never written in code. Put it in
+    //   - Render: Dashboard -> Environment -> DB_PASS
+    //   - your laptop: core/env_local.php (kept off GitHub by .gitignore)
+    // There is deliberately NO fallback to localhost/XAMPP or the school server.
+    define('DB_HOST', env_value('DB_HOST', 'gateway01.eu-central-1.prod.aws.tidbcloud.com'));
+    define('DB_PORT', (int)env_value('DB_PORT', '4000'));        // TiDB's port (MySQL uses 3306)
+    define('DB_USER', env_value('DB_USER', '3VgRQaw45jNzqsR.root'));
+    define('DB_PASS', env_value('DB_PASS'));
+    define('DB_NAME', env_value('DB_NAME', 'safemed'));
+    // TiDB Cloud only accepts encrypted (TLS) connections, so this is on by default
+    define('DB_SSL', strtolower(env_value('DB_SSL', 'true')) === 'true');
+    // Certificate file used to check TiDB's identity. Leave empty on Render (Linux has one built in).
+    // On Windows/XAMPP: C:/xampp/php/extras/ssl/cacert.pem
+    define('DB_SSL_CA', env_value('DB_SSL_CA'));
+
+    define('PAYSTACK_PUBLIC_KEY', env_value('PAYSTACK_PUBLIC_KEY'));
+    define('PAYSTACK_SECRET_KEY', env_value('PAYSTACK_SECRET_KEY'));
+
+    // Full public address of the site, e.g. https://safemed.onrender.com (no slash at the end).
+    // Optional: if it is empty the site works it out from the request.
+    define('APP_URL', rtrim(env_value('APP_URL'), '/'));
+}

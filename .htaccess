@@ -1,0 +1,5 @@
+# Root .htaccess (Apache). Hide dot-files such as .git and .env
+<FilesMatch "^\.">
+    Require all denied
+</FilesMatch>
+Options -Indexes

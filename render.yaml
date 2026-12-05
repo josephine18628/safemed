@@ -1,0 +1,20 @@
+# render.yaml — Render "Blueprint". Optional: lets Render create the web service for you
+# (Dashboard -> New -> Blueprint -> pick this repo). Values marked sync: false are
+# secrets that Render asks you to type in; they are never stored in GitHub.
+services:
+  - type: web
+    name: safemed
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /index.php
+    envVars:
+      # TiDB host, user, port, database name and SSL are in core/db_cred.php — only the password is secret
+      - key: DB_PASS
+        sync: false
+      - key: PAYSTACK_PUBLIC_KEY
+        sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: SETUP_KEY
+        generateValue: true
