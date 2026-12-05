@@ -17,7 +17,8 @@ class CustomerController {
         if (!$id) {
             return ['success' => false, 'error' => 'Could not create the account. Try again.'];
         }
-        return ['success' => true, 'customer_id' => $id];
+        $customer = $this->customerModel->getCustomerById($id);
+        return ['success' => true, 'customer_id' => $id, 'user_role' => (int)$customer['user_role']];
     }
 
     // Returns the customer array if login works, or an error array if it does not

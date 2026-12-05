@@ -40,6 +40,45 @@ class Database {
             http_response_code(500);
             die('SafeMed could not connect to its database. Please try again shortly.');
         }
+        self::ensureTables($this->conn);
+    }
+
+    // ── Automatic setup ─────────────────────────────────────
+    // The first time the site runs against an empty database (e.g. a new TiDB database),
+    // this creates every table from database/safemed.sql and adds the starter medicines.
+    // A small marker file remembers that the check passed, so later requests skip it.
+    private static function ensureTables($conn) {
+        $marker = sys_get_temp_dir() . '/safemed_tables_ok_' . md5(DB_HOST . DB_NAME);
+        if (is_file($marker)) {
+            return;
+        }
+        // 'payment' is the last table in safemed.sql, so if it exists, all of them do
+        if ($conn->query("SHOW TABLES LIKE 'payment'")->num_rows === 0) {
+            error_log('SafeMed: tables missing, creating them from database/safemed.sql');
+            self::runSqlFile($conn, __DIR__ . '/../database/safemed.sql');
+        }
+        @touch($marker);
+    }
+
+    // Runs a .sql file one statement at a time (statements end with ";" at the end of a line).
+    // Returns a list of [statement, error-or-null] so database/install.php can show the results.
+    public static function runSqlFile($conn, $path) {
+        $sql = preg_replace('/^\s*--.*$/m', '', file_get_contents($path));
+        $results = [];
+        foreach (preg_split('/;\s*$/m', $sql) as $statement) {
+            $statement = trim($statement);
+            if ($statement === '') {
+                continue;
+            }
+            try {
+                $conn->query($statement);
+                $results[] = [$statement, null];
+            } catch (Throwable $e) {
+                error_log('SafeMed setup statement failed: ' . $e->getMessage());
+                $results[] = [$statement, $e->getMessage()];
+            }
+        }
+        return $results;
     }
 
     public function getConnection() {

@@ -113,20 +113,22 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 | `DB_PASS` | the TiDB password (**required**, the only database setting not in the code) |
 | `PAYSTACK_PUBLIC_KEY` | `pk_test_…` (your test public key) |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` (your test secret key) |
-| `SETUP_KEY` | any long random word, e.g. `safemed-setup-8271` |
 | `APP_URL` | *(optional)* `https://<your-app>.onrender.com` |
 
 4. Click **Create Web Service** and wait for the deploy to show **Live**. The first build takes a few minutes.
 
 (Another option: **New → Blueprint** uses `render.yaml` and asks you for the same values.)
 
-### Step 4 — Set up the tables and admin account
+### Step 4 — Tables and admin account (automatic)
 
-1. Open `https://<your-app>.onrender.com/database/install.php?key=<your SETUP_KEY>`
-2. Click **Create tables**. This adds the tables and eight starter medicines.
-3. Fill in **Step 2** to create the pharmacy admin, for example the pharmacy owner's email.
-4. Back on Render, open **Environment** and **delete `SETUP_KEY`**. After the automatic redeploy, the
-   setup page answers *Not found*.
+There is nothing to run by hand:
+1. The **first time anyone opens the site**, it creates all the tables in TiDB and adds 8 starter medicines.
+2. The **first account you register** on the live site becomes the **pharmacy admin**. Everyone who
+   registers after that is a normal customer. Register your admin account right after the first deploy,
+   before you share the link.
+
+`database/install.php` is optional. It only works while a `SETUP_KEY` environment variable is set, and you
+can use it to promote another email to admin.
 
 ### Step 5 — Paystack settings
 

@@ -17,6 +17,27 @@ if (!getenv('RENDER')) {
 require_once __DIR__ . '/db_cred.php';
 require_once __DIR__ . '/db_class.php';
 
+// ── Safety net for errors nobody caught ─────────────────────
+// Instead of a blank "500" page, show a friendly message and write the details to the log.
+// Error 1146 = "table doesn't exist": the database is connected but install.php was not run yet.
+set_exception_handler(function ($e) {
+    error_log('Uncaught ' . get_class($e) . ': ' . $e->getMessage() . ' in ' . $e->getFile() . ':' . $e->getLine());
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    $notSetUp = $e instanceof mysqli_sql_exception && (int)$e->getCode() === 1146;
+    // 200 while waiting for setup, so Render's health check still lets the site go live
+    http_response_code($notSetUp ? 200 : 500);
+    $title = $notSetUp ? 'SafeMed is being set up' : 'Something went wrong';
+    $text  = $notSetUp
+        ? 'The pharmacy database is connected, but its tables have not been created yet. Please check back shortly.'
+        : 'Sorry, something went wrong on our side. Please try again in a moment.';
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+       . '<title>' . $title . '</title></head><body style="font-family:system-ui,sans-serif;background:#f0fdfa;color:#12312e;'
+       . 'display:flex;align-items:center;justify-content:center;min-height:90vh;margin:0"><div style="background:#fff;padding:2rem;'
+       . 'border-radius:12px;max-width:460px;text-align:center"><h1 style="color:#0b4f4a">' . $title . '</h1><p>' . $text . '</p></div></body></html>';
+});
+
 // ── Is this request using HTTPS? (Render sits behind a proxy that sets X-Forwarded-Proto)
 function is_https() {
     if (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {

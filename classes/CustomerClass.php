@@ -14,11 +14,19 @@ class CustomerClass extends Database {
         return $found;
     }
 
-    // Adds a new customer (always role 2 = customer); returns the new customer_id
+    // true if at least one pharmacy admin (user_role 1) exists
+    public function adminExists() {
+        return $this->conn->query('SELECT 1 FROM customer WHERE user_role = 1 LIMIT 1')->num_rows > 0;
+    }
+
+    // Adds a new account and returns the new customer_id.
+    // The very FIRST account on a new site becomes the pharmacy admin (role 1);
+    // everyone after that is a customer (role 2).
     public function addCustomer($name, $email, $pass, $country, $city, $contact) {
         $hash = password_hash($pass, PASSWORD_BCRYPT);
-        $stmt = $this->conn->prepare('INSERT INTO customer (customer_name, customer_email, customer_pass, customer_country, customer_city, customer_contact, user_role) VALUES (?, ?, ?, ?, ?, ?, 2)');
-        $stmt->bind_param('ssssss', $name, $email, $hash, $country, $city, $contact);
+        $role = $this->adminExists() ? 2 : 1;
+        $stmt = $this->conn->prepare('INSERT INTO customer (customer_name, customer_email, customer_pass, customer_country, customer_city, customer_contact, user_role) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        $stmt->bind_param('ssssssi', $name, $email, $hash, $country, $city, $contact, $role);
         $stmt->execute();
         $newId = $stmt->insert_id;
         $stmt->close();

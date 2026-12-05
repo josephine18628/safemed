@@ -1,5 +1,7 @@
 <?php
-// database/install.php — one-time setup page for a fresh database (e.g. TiDB Cloud on Render).
+// database/install.php — OPTIONAL setup page. You normally do not need it: the site creates its
+// tables by itself (core/db_class.php) and the first account registered becomes the admin.
+// Use it only to promote another email to admin, or to re-run the table check.
 // 1. Creates every table from safemed.sql (skips tables that already exist) and adds starter data.
 // 2. Creates the first pharmacy ADMIN account.
 //
@@ -23,20 +25,12 @@ $errors = [];
 
 // ── Step 1: create tables + starter data ───────────────────
 if (isset($_POST['run_schema'])) {
-    $sql = file_get_contents(__DIR__ . '/safemed.sql');
-    // Remove "-- comment" lines, then split into statements at each ";" that ends a line
-    $sql = preg_replace('/^\s*--.*$/m', '', $sql);
-    $statements = preg_split('/;\s*$/m', $sql);
-    foreach ($statements as $statement) {
-        $statement = trim($statement);
-        if ($statement === '') {
-            continue;
-        }
-        try {
-            $conn->query($statement);
-            $log[] = 'OK: ' . substr(preg_replace('/\s+/', ' ', $statement), 0, 70) . '...';
-        } catch (Throwable $ex) {
-            $errors[] = 'FAILED: ' . substr(preg_replace('/\s+/', ' ', $statement), 0, 70) . '... → ' . $ex->getMessage();
+    foreach (Database::runSqlFile($conn, __DIR__ . '/safemed.sql') as [$statement, $error]) {
+        $short = substr(preg_replace('/\s+/', ' ', $statement), 0, 70) . '...';
+        if ($error === null) {
+            $log[] = 'OK: ' . $short;
+        } else {
+            $errors[] = 'FAILED: ' . $short . ' → ' . $error;
         }
     }
 }

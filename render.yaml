@@ -16,5 +16,3 @@ services:
         sync: false
       - key: PAYSTACK_SECRET_KEY
         sync: false
-      - key: SETUP_KEY
-        generateValue: true
