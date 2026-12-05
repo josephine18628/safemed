@@ -61,16 +61,12 @@ if (!$result['success']) {
     register_error($result['error'], $old);
 }
 
-// Account created: log them in. (Only the first account on a new site is an admin.)
+// Account created: log the new customer in (customers only — admins use views/admin/register.php)
 unset($_SESSION['old_register']);
 session_regenerate_id(true);
 $_SESSION['customer_id'] = (int)$result['customer_id'];
 $_SESSION['customer_name'] = $name;
 $_SESSION['customer_email'] = $email;
-$_SESSION['user_role'] = $result['user_role'];
-if (is_admin()) {
-    $_SESSION['success'] = 'Welcome! As the first account on SafeMed, you are the pharmacy administrator.';
-    redirect('../views/admin/orders.php');
-}
+$_SESSION['user_role'] = 2;
 $_SESSION['success'] = 'Welcome to SafeMed! Your account has been created.';
 redirect('../index.php');

@@ -41,6 +41,10 @@ if (!defined('DB_HOST')) {
     // On Windows/XAMPP: C:/xampp/php/extras/ssl/cacert.pem
     define('DB_SSL_CA', env_value('DB_SSL_CA'));
 
+    // Secret Admin ID: needed to CREATE an admin account and to LOG IN as an admin.
+    // Set it on Render (Environment -> ADMIN_ID) and in core/env_local.php. Never in GitHub.
+    define('ADMIN_ID', env_value('ADMIN_ID'));
+
     define('PAYSTACK_PUBLIC_KEY', env_value('PAYSTACK_PUBLIC_KEY'));
     define('PAYSTACK_SECRET_KEY', env_value('PAYSTACK_SECRET_KEY'));
 

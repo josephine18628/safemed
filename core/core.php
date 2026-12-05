@@ -134,6 +134,29 @@ function require_admin() {
     }
 }
 
+// ── Admin ID check ──────────────────────────────────────────
+// Returns null if the Admin ID is right, otherwise an error message.
+// After 5 wrong tries the browser session is locked out for 15 minutes (stops guessing).
+function check_admin_id($given) {
+    if (ADMIN_ID === '') {
+        return 'Admin access is switched off: the ADMIN_ID setting is missing on the server.';
+    }
+    $fails = $_SESSION['admin_id_fails'] ?? ['count' => 0, 'since' => time()];
+    if ($fails['count'] >= 5 && time() - $fails['since'] < 15 * 60) {
+        return 'Too many wrong Admin IDs. Try again in 15 minutes.';
+    }
+    if (!is_string($given) || !hash_equals(ADMIN_ID, trim($given))) {
+        if (time() - $fails['since'] >= 15 * 60) {
+            $fails = ['count' => 0, 'since' => time()];
+        }
+        $fails['count']++;
+        $_SESSION['admin_id_fails'] = $fails;
+        return 'The Admin ID is not correct.';
+    }
+    unset($_SESSION['admin_id_fails']);
+    return null;
+}
+
 // ── CSRF protection: every POST form carries a secret token that only this session knows,
 // so another website cannot submit forms (e.g. "approve order") on the admin's behalf.
 function csrf_token() {

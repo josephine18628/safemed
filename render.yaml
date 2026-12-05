@@ -12,6 +12,8 @@ services:
       # TiDB host, user, port, database name and SSL are in core/db_cred.php — only the password is secret
       - key: DB_PASS
         sync: false
+      - key: ADMIN_ID
+        sync: false
       - key: PAYSTACK_PUBLIC_KEY
         sync: false
       - key: PAYSTACK_SECRET_KEY

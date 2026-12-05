@@ -8,12 +8,12 @@ class CustomerController {
         $this->customerModel = new CustomerClass();
     }
 
-    // $data: name, email, pass, country, city, contact
-    public function register($data) {
+    // $data: name, email, pass, country, city, contact. $role 1 only after the Admin ID was checked.
+    public function register($data, $role = 2) {
         if ($this->customerModel->emailExists($data['email'])) {
             return ['success' => false, 'error' => 'Email already registered'];
         }
-        $id = $this->customerModel->addCustomer($data['name'], $data['email'], $data['pass'], $data['country'], $data['city'], $data['contact']);
+        $id = $this->customerModel->addCustomer($data['name'], $data['email'], $data['pass'], $data['country'], $data['city'], $data['contact'], $role);
         if (!$id) {
             return ['success' => false, 'error' => 'Could not create the account. Try again.'];
         }

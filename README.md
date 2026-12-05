@@ -111,6 +111,7 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 | Key | Value |
 |---|---|
 | `DB_PASS` | the TiDB password (**required**, the only database setting not in the code) |
+| `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to create and log in to admin accounts) |
 | `PAYSTACK_PUBLIC_KEY` | `pk_test_…` (your test public key) |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` (your test secret key) |
 | `APP_URL` | *(optional)* `https://<your-app>.onrender.com` |
@@ -119,16 +120,19 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 
 (Another option: **New → Blueprint** uses `render.yaml` and asks you for the same values.)
 
-### Step 4 — Tables and admin account (automatic)
+### Step 4 — Tables (automatic) and the admin account (needs the Admin ID)
 
-There is nothing to run by hand:
 1. The **first time anyone opens the site**, it creates all the tables in TiDB and adds 8 starter medicines.
-2. The **first account you register** on the live site becomes the **pharmacy admin**. Everyone who
-   registers after that is a normal customer. Register your admin account right after the first deploy,
-   before you share the link.
+2. To become an admin, open **Admin** in the top bar (`/views/admin/register.php`) and click
+   **Create one with your Admin ID**. Enter the Admin ID plus your name, email, phone and password.
+3. Admins **log in** at `/views/admin/login.php` with **Admin ID + email + password**. Admin accounts
+   cannot log in on the normal customer login page, and normal sign-ups are always customers.
+4. After 5 wrong Admin IDs, that browser is locked out for 15 minutes.
 
-`database/install.php` is optional. It only works while a `SETUP_KEY` environment variable is set, and you
-can use it to promote another email to admin.
+What the admin can do:
+- **Medicines:** add and edit the name, picture, description, price, type, safety limit, category and brand
+- **Brands and categories:** add and rename
+- **Orders:** review prescriptions, approve or reject, then mark orders ready and completed
 
 ### Step 5 — Paystack settings
 
