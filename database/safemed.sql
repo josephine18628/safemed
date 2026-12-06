@@ -83,9 +83,12 @@ CREATE TABLE IF NOT EXISTS `cart` (
 
 -- ── orders ──────────────────────────────────────────────────
 -- order_status moves through:
---   pending_review -> approved -> paid -> ready -> completed
---   pending_review -> rejected            (pharmacist said no)
---   pending_review / approved -> cancelled (customer cancelled)
+--   approved -> paid -> ready -> completed   (OTC/vitamins: approved at once,
+--                                             prescriptions: approved by the automatic check)
+--   rejected                                  (automatic check or pharmacist said no; customer is emailed)
+--   pending_review -> approved / rejected     (only when the automatic check is unsure or unavailable)
+--   pending_review / approved -> cancelled    (customer cancelled before paying)
+-- review_source: 'system' (automatic) or 'pharmacist'. ai_report: what the scan found (JSON).
 CREATE TABLE IF NOT EXISTS `orders` (
   `order_id` int(11) NOT NULL AUTO_INCREMENT,
   `customer_id` int(11) NOT NULL,
@@ -96,6 +99,9 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `review_note` varchar(500) DEFAULT NULL,
   `reviewed_by` int(11) DEFAULT NULL,
   `reviewed_at` datetime DEFAULT NULL,
+  `review_source` varchar(20) DEFAULT NULL,
+  `ai_report` text DEFAULT NULL,
+  `email_sent` tinyint(1) NOT NULL DEFAULT 0,
   `fulfilment` varchar(10) DEFAULT NULL,
   `delivery_address` varchar(255) DEFAULT NULL,
   `delivery_phone` varchar(15) DEFAULT NULL,

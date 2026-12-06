@@ -8,8 +8,12 @@ class OrderController {
         $this->orderModel = new OrderClass();
     }
 
-    public function placeOrder($customer_id, $symptoms, $prescription) {
-        return $this->orderModel->placeOrder($customer_id, $symptoms, $prescription);
+    public function placeOrder($customer_id, $symptoms, $prescription, $decision) {
+        return $this->orderModel->placeOrder($customer_id, $symptoms, $prescription, $decision);
+    }
+
+    public function markEmailSent($order_id) {
+        return $this->orderModel->markEmailSent($order_id);
     }
 
     public function getOrderById($order_id) {

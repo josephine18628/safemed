@@ -11,7 +11,7 @@ if (!$order) {
     redirect('my_account.php');
 }
 $status = $order['order_status'];
-$steps = ['pending_review' => 'Pharmacist review', 'approved' => 'Approved', 'paid' => 'Paid', 'ready' => 'Ready / on the way', 'completed' => 'Completed'];
+$steps = ['approved' => 'Approved', 'paid' => 'Paid', 'ready' => 'Ready / on the way', 'completed' => 'Completed'];
 $stepKeys = array_keys($steps);
 $position = array_search($status, $stepKeys, true);
 
@@ -33,10 +33,14 @@ require_once __DIR__ . '/../layout/header.php';
    &middot; placed <?= e(date('j M Y, g:i a', strtotime($order['order_date']))) ?></p>
 
 <?php if ($status === 'rejected'): ?>
-    <p class="error-message"><strong>The pharmacist could not approve this order.</strong>
-        <?= $order['review_note'] ? 'Reason: ' . e($order['review_note']) : '' ?></p>
-<?php elseif ($order['review_note']): ?>
+    <p class="error-message"><strong>SafeMed cannot give you the medicines in this order.</strong>
+        <?= $order['review_note'] ? 'Reason: ' . e($order['review_note']) : '' ?>
+        <?= !empty($order['email_sent']) ? '<br>This explanation was also emailed to ' . e($order['customer_email']) . '.' : '' ?>
+        <br>You were not charged. Your cart was kept, so you can <a href="../cart.php">check out again</a> with a clear photo of a signed prescription.</p>
+<?php elseif ($order['review_note'] && $order['review_source'] === 'pharmacist'): ?>
     <p class="notice">Pharmacist note: <?= e($order['review_note']) ?></p>
+<?php elseif ($order['review_note']): ?>
+    <p class="notice notice-soft">✔ <?= e($order['review_note']) ?></p>
 <?php endif; ?>
 
 <section class="checkout-box">
@@ -74,7 +78,7 @@ require_once __DIR__ . '/../layout/header.php';
 </section>
 
 <?php if ($status === 'pending_review'): ?>
-    <p class="notice">⏳ A pharmacist is reviewing your order. Come back to this page (or <strong>My orders</strong>) to pay once it is approved.</p>
+    <p class="notice">⏳ The automatic check could not confirm your prescription, so a pharmacist is checking it. Come back to this page (or <strong>My orders</strong>) to pay once it is approved.</p>
 <?php endif; ?>
 
 <?php if ($status === 'approved'): ?>

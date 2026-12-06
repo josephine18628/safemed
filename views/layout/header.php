@@ -14,10 +14,11 @@ if (is_logged_in()) {
     $headerCartCount = $headerController->cartCount((int)$_SESSION['customer_id']);
     $headerCartTotal = $headerController->cartTotal((int)$_SESSION['customer_id']);
 }
-// Admins see how many orders are waiting for review
+// Admins see how many orders need them: a pharmacist check, or paid and waiting to be dispensed
 $headerPending = 0;
 if (is_admin()) {
-    $headerPending = (new OrderController())->countByStatus()['pending_review'] ?? 0;
+    $headerCounts = (new OrderController())->countByStatus();
+    $headerPending = ($headerCounts['pending_review'] ?? 0) + ($headerCounts['paid'] ?? 0);
 }
 ?>
 <!DOCTYPE html>
@@ -49,7 +50,7 @@ if (is_admin()) {
     <nav class="subnav">
         <?php if (is_admin()): ?>
             <span class="admin-tag">Pharmacy admin</span>
-            <a href="<?= ROOT_PREFIX ?>views/admin/orders.php">Orders to review<?= $headerPending ? ' <span class="badge">' . (int)$headerPending . '</span>' : '' ?></a>
+            <a href="<?= ROOT_PREFIX ?>views/admin/orders.php">Orders<?= $headerPending ? ' <span class="badge">' . (int)$headerPending . '</span>' : '' ?></a>
             <a href="<?= ROOT_PREFIX ?>views/admin/product.php">Medicines</a>
             <a href="<?= ROOT_PREFIX ?>views/admin/category.php">Categories</a>
             <a href="<?= ROOT_PREFIX ?>views/admin/brand.php">Brands</a>

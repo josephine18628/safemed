@@ -65,7 +65,7 @@ require_once __DIR__ . '/layout/header.php';
 
         <?php if ($product['product_type'] === 'prescription'): ?>
             <p class="notice">📄 <strong>Prescription required.</strong> At checkout you must upload a photo of a valid prescription signed by your doctor.
-               A pharmacist checks it before the medicine is dispensed.</p>
+               It is checked automatically; an unsigned prescription is not accepted.</p>
         <?php endif; ?>
         <p class="notice notice-soft">Safety limit: at most <strong><?= $limit ?></strong> per customer in <?= QTY_LIMIT_WINDOW_DAYS ?> days.
             <?php if ($inCart): ?>You already have <?= $inCart ?> in your cart.<?php endif; ?></p>

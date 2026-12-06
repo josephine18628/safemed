@@ -1,6 +1,10 @@
 <?php
-// Checkout step: turns the cart into an order that WAITS FOR THE PHARMACIST.
-// No money is taken yet — the customer pays only after the order is approved.
+// Checkout step: turns the cart into an order and decides on it AUTOMATICALLY.
+//   Only multivitamins / OTC medicines -> approved at once, the customer goes straight to payment.
+//   Prescription medicine -> the uploaded prescription photo is scanned:
+//       signed + lists the medicines -> approved;  not signed / wrong / unreadable -> rejected + email;
+//       scan unsure or unavailable -> waits for a pharmacist (safe fallback).
+// No money is taken here — payment always comes after approval.
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/helpers.php';
 require_once __DIR__ . '/../controllers/CartController.php';
@@ -61,12 +65,50 @@ if ($cart->cartHasPrescription($customer_id)) {
     $prescription = ['doctor' => $doctor, 'facility' => $facility, 'data' => $image['data'], 'mime' => $image['mime']];
 }
 
-// 5. Create the order (status: pending_review) and empty the cart
-$order_id = (new OrderController())->placeOrder($customer_id, $symptoms, $prescription);
+// 5. Decide automatically
+if ($prescription === null) {
+    $decision = ['status' => 'approved', 'note' => 'Approved automatically: multivitamins / over-the-counter medicines within the safety limit.', 'source' => 'system', 'report' => null];
+    $scan = null;
+} else {
+    $rxNames = [];
+    foreach ($cart->getCartItems($customer_id) as $item) {
+        if ($item['product_type'] === 'prescription') {
+            $rxNames[] = $item['product_title'];
+        }
+    }
+    $scan = scan_prescription($prescription['data'], $prescription['mime'], $rxNames, $prescription['doctor']);
+    if ($scan['decision'] === 'approve') {
+        $decision = ['status' => 'approved', 'note' => 'Prescription checked automatically: signed and lists the prescribed medicines.', 'source' => 'system', 'report' => $scan['report']];
+    } elseif ($scan['decision'] === 'reject') {
+        $decision = ['status' => 'rejected', 'note' => implode(' ', $scan['reasons']), 'source' => 'system', 'report' => $scan['report']];
+    } else {
+        $decision = ['status' => 'pending_review', 'note' => null, 'source' => null, 'report' => $scan['report']];
+        error_log('Order sent to pharmacist: ' . implode(' ', $scan['reasons']));
+    }
+}
+
+// 6. Save the order
+$controller = new OrderController();
+$order_id = $controller->placeOrder($customer_id, $symptoms, $prescription, $decision);
 if (!$order_id) {
     checkout_error('Your order could not be placed. Please try again.');
 }
-
 unset($_SESSION['old_checkout']);
-$_SESSION['success'] = 'Order sent to the pharmacist for review. You will be able to choose delivery or pickup and pay once it is approved.';
+
+// 7. Tell the customer
+if ($decision['status'] === 'approved') {
+    $_SESSION['success'] = $prescription === null
+        ? 'Order approved. Choose delivery or pickup below and pay.'
+        : 'Your prescription was verified and your order is approved. Choose delivery or pickup below and pay.';
+} elseif ($decision['status'] === 'rejected') {
+    $emailed = send_rejection_email($controller->getOrderById($order_id), $scan['reasons']);
+    if ($emailed) {
+        $controller->markEmailSent($order_id);
+    }
+    $_SESSION['error'] = 'We cannot give you this medicine: ' . implode(' ', $scan['reasons'])
+        . ($emailed ? ' We have also sent this explanation to ' . $_SESSION['customer_email'] . '.' : '')
+        . ' Your cart has been kept so you can try again.';
+} else {
+    $_SESSION['success'] = 'Your prescription needs a quick check by our pharmacist. You will be able to pay as soon as it is approved.';
+}
 redirect('../views/account/order_details.php?order_id=' . (int)$order_id);

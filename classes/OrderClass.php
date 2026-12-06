@@ -23,10 +23,13 @@ class OrderClass extends Database {
         return (int)$row['total'];
     }
 
-    // Turns the customer's cart into an order that waits for the pharmacist.
+    // Turns the customer's cart into an order.
     // $prescription is null, or ['doctor' => ..., 'facility' => ..., 'data' => bytes, 'mime' => ...]
+    // $decision = ['status' => 'approved'|'rejected'|'pending_review', 'note' => text,
+    //              'source' => 'system'|null, 'report' => array|null]
+    // A rejected order keeps the cart, so the customer can try again with a better prescription photo.
     // Returns the new order_id, or false.
-    public function placeOrder($customer_id, $symptoms, $prescription) {
+    public function placeOrder($customer_id, $symptoms, $prescription, $decision) {
         $this->conn->begin_transaction();
         try {
             // Lock this customer's cart rows so a double-click cannot create two orders
@@ -53,8 +56,13 @@ class OrderClass extends Database {
             // 1. The order (mt_rand gives a random 6-digit invoice number)
             $invoice = mt_rand(100000, 999999);
             $now = date('Y-m-d H:i:s');
-            $stmt = $this->conn->prepare("INSERT INTO orders (customer_id, invoice_no, order_date, order_status, symptoms, subtotal) VALUES (?, ?, ?, 'pending_review', ?, ?)");
-            $stmt->bind_param('iissd', $customer_id, $invoice, $now, $symptoms, $subtotal);
+            $status = $decision['status'];
+            $note = $decision['note'] !== null ? substr($decision['note'], 0, 500) : null;
+            $source = $decision['source'];
+            $reviewedAt = $source !== null ? $now : null;
+            $report = $decision['report'] !== null ? json_encode($decision['report']) : null;
+            $stmt = $this->conn->prepare('INSERT INTO orders (customer_id, invoice_no, order_date, order_status, symptoms, subtotal, review_note, review_source, reviewed_at, ai_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt->bind_param('iisssdssss', $customer_id, $invoice, $now, $status, $symptoms, $subtotal, $note, $source, $reviewedAt, $report);
             $stmt->execute();
             $order_id = $stmt->insert_id;
             $stmt->close();
@@ -78,11 +86,13 @@ class OrderClass extends Database {
                 $stmt->close();
             }
 
-            // 4. Empty the cart
-            $stmt = $this->conn->prepare('DELETE FROM cart WHERE c_id = ?');
-            $stmt->bind_param('i', $customer_id);
-            $stmt->execute();
-            $stmt->close();
+            // 4. Empty the cart (not for a rejected order: the customer may try again)
+            if ($status !== 'rejected') {
+                $stmt = $this->conn->prepare('DELETE FROM cart WHERE c_id = ?');
+                $stmt->bind_param('i', $customer_id);
+                $stmt->execute();
+                $stmt->close();
+            }
 
             $this->conn->commit();
             return $order_id;
@@ -164,7 +174,7 @@ class OrderClass extends Database {
 
     // Admin list. $status = '' means every order.
     public function getOrdersByStatus($status) {
-        $sql = 'SELECT o.order_id, o.invoice_no, o.order_date, o.order_status, o.subtotal, o.delivery_fee, o.fulfilment,
+        $sql = 'SELECT o.order_id, o.invoice_no, o.order_date, o.order_status, o.subtotal, o.delivery_fee, o.fulfilment, o.review_source,
                        c.customer_name,
                        (SELECT COUNT(*) FROM prescriptions pr WHERE pr.order_id = o.order_id) AS has_prescription
                   FROM orders o JOIN customer c ON c.customer_id = o.customer_id';
@@ -193,12 +203,20 @@ class OrderClass extends Database {
     // Pharmacist decision. Only works while the order is still waiting for review.
     public function reviewOrder($order_id, $admin_id, $newStatus, $note) {
         $now = date('Y-m-d H:i:s');
-        $stmt = $this->conn->prepare("UPDATE orders SET order_status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ? WHERE order_id = ? AND order_status = 'pending_review'");
+        $stmt = $this->conn->prepare("UPDATE orders SET order_status = ?, review_note = ?, reviewed_by = ?, reviewed_at = ?, review_source = 'pharmacist' WHERE order_id = ? AND order_status = 'pending_review'");
         $stmt->bind_param('ssisi', $newStatus, $note, $admin_id, $now, $order_id);
         $stmt->execute();
         $changed = $stmt->affected_rows > 0;
         $stmt->close();
         return $changed;
+    }
+
+    // Remembers that the rejection email was delivered to the email service
+    public function markEmailSent($order_id) {
+        $stmt = $this->conn->prepare('UPDATE orders SET email_sent = 1 WHERE order_id = ?');
+        $stmt->bind_param('i', $order_id);
+        $stmt->execute();
+        $stmt->close();
     }
 
     // Moves an order from one status to the next (e.g. paid -> ready). Returns true if it changed.

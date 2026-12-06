@@ -45,6 +45,16 @@ if (!defined('DB_HOST')) {
     // Set it on Render (Environment -> ADMIN_ID) and in core/env_local.php. Never in GitHub.
     define('ADMIN_ID', env_value('ADMIN_ID'));
 
+    // Automatic prescription check (Claude vision API). Without a key, prescription
+    // orders fall back to a pharmacist check instead of being decided automatically.
+    define('ANTHROPIC_API_KEY', env_value('ANTHROPIC_API_KEY'));
+    define('PRESCRIPTION_AI_MODEL', env_value('PRESCRIPTION_AI_MODEL', 'claude-sonnet-5-5'));
+
+    // Emails to customers (Brevo email API over HTTPS; Render's free plan blocks SMTP ports)
+    define('BREVO_API_KEY', env_value('BREVO_API_KEY'));
+    define('MAIL_FROM_EMAIL', env_value('MAIL_FROM_EMAIL'));
+    define('MAIL_FROM_NAME', env_value('MAIL_FROM_NAME', 'SafeMed Pharmacy'));
+
     define('PAYSTACK_PUBLIC_KEY', env_value('PAYSTACK_PUBLIC_KEY'));
     define('PAYSTACK_SECRET_KEY', env_value('PAYSTACK_SECRET_KEY'));
 

@@ -48,7 +48,7 @@ class Database {
     // this creates every table from database/safemed.sql and adds the starter medicines.
     // A small marker file remembers that the check passed, so later requests skip it.
     private static function ensureTables($conn) {
-        $marker = sys_get_temp_dir() . '/safemed_tables_ok_' . md5(DB_HOST . DB_NAME);
+        $marker = sys_get_temp_dir() . '/safemed_tables_v2_' . md5(DB_HOST . DB_NAME);
         if (is_file($marker)) {
             return;
         }
@@ -56,6 +56,19 @@ class Database {
         if ($conn->query("SHOW TABLES LIKE 'payment'")->num_rows === 0) {
             error_log('SafeMed: tables missing, creating them from database/safemed.sql');
             self::runSqlFile($conn, __DIR__ . '/../database/safemed.sql');
+        }
+        // Version 2 columns (automatic prescription check + rejection emails).
+        // Added here so a database created by the first version is upgraded in place.
+        $newColumns = [
+            'review_source' => 'VARCHAR(20) DEFAULT NULL',
+            'ai_report'     => 'TEXT DEFAULT NULL',
+            'email_sent'    => 'TINYINT(1) NOT NULL DEFAULT 0',
+        ];
+        foreach ($newColumns as $column => $definition) {
+            if ($conn->query("SHOW COLUMNS FROM orders LIKE '$column'")->num_rows === 0) {
+                error_log("SafeMed: adding column orders.$column");
+                $conn->query("ALTER TABLE orders ADD COLUMN $column $definition");
+            }
         }
         @touch($marker);
     }

@@ -65,6 +65,26 @@ require_once __DIR__ . '/../layout/header.php';
     </section>
 
     <section class="checkout-box">
+        <?php $scan = $order['ai_report'] ? json_decode($order['ai_report'], true) : null; ?>
+        <h2>How it was decided</h2>
+        <p><?= $order['review_source'] === 'system' ? '🤖 Decided automatically' : ($order['review_source'] === 'pharmacist' ? '👩‍⚕️ Decided by a pharmacist' : '⏳ Waiting for a pharmacist') ?>
+           <?= $order['review_note'] ? '<br>' . e($order['review_note']) : '' ?>
+           <?= $order['order_status'] === 'rejected' ? '<br>' . (!empty($order['email_sent']) ? '📧 Rejection email sent to the customer.' : '⚠️ Rejection email was not sent.') : '' ?></p>
+        <?php if (is_array($scan)): ?>
+            <table>
+                <tbody>
+                    <tr><td>Is a prescription</td><td><?= !empty($scan['is_prescription']) ? 'Yes' : 'No' ?></td></tr>
+                    <tr><td>Readable</td><td><?= !empty($scan['readable']) ? 'Yes' : 'No' ?></td></tr>
+                    <tr><td>Signed by prescriber</td><td><?= !empty($scan['is_signed']) ? 'Yes' : 'No' ?></td></tr>
+                    <tr><td>Prescriber</td><td><?= e($scan['prescriber_name'] ?? '—') ?></td></tr>
+                    <tr><td>Date</td><td><?= e($scan['date'] ?? '—') ?></td></tr>
+                    <tr><td>Medicines on it</td><td><?= e(implode(', ', array_filter((array)($scan['medicines_on_prescription'] ?? []), 'is_string')) ?: '—') ?></td></tr>
+                    <tr><td>Confidence</td><td><?= e($scan['confidence'] ?? '—') ?></td></tr>
+                    <tr><td>Notes</td><td><?= e($scan['notes'] ?? '—') ?></td></tr>
+                </tbody>
+            </table>
+        <?php endif; ?>
+
         <h2>Prescription</h2>
         <?php if ($order['presc_id']): ?>
             <p>Doctor: <strong><?= e($order['doctor_name']) ?></strong><?= $order['facility'] ? '<br>Facility: ' . e($order['facility']) : '' ?></p>

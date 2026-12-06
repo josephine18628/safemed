@@ -1,6 +1,7 @@
 <?php
 // Pharmacist decision on an order: approve or reject (with a reason).
 require_once __DIR__ . '/../core/core.php';
+require_once __DIR__ . '/../core/helpers.php';
 require_once __DIR__ . '/../controllers/OrderController.php';
 require_admin();
 
@@ -25,9 +26,17 @@ if ($decision === 'reject' && strlen($note) < 5) {
     redirect($back);
 }
 
-$ok = (new OrderController())->reviewOrder($order_id, (int)$_SESSION['customer_id'], $decision, $note === '' ? null : $note);
-if ($ok) {
-    $_SESSION['success'] = $decision === 'approve' ? 'Order approved. The customer can now choose delivery or pickup and pay.' : 'Order rejected.';
+$controller = new OrderController();
+$ok = $controller->reviewOrder($order_id, (int)$_SESSION['customer_id'], $decision, $note === '' ? null : $note);
+if ($ok && $decision === 'reject') {
+    // Email the customer the pharmacist's reason
+    $emailed = send_rejection_email($controller->getOrderById($order_id), [$note]);
+    if ($emailed) {
+        $controller->markEmailSent($order_id);
+    }
+    $_SESSION['success'] = 'Order rejected.' . ($emailed ? ' The customer was emailed the reason.' : ' (Email could not be sent — check the Brevo settings.)');
+} elseif ($ok) {
+    $_SESSION['success'] = 'Order approved. The customer can now choose delivery or pickup and pay.';
 } else {
     $_SESSION['error'] = 'This order was already reviewed.';
 }

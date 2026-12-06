@@ -1,6 +1,7 @@
 <?php
 // views/checkout.php — order summary + prescription upload + symptoms.
-// Submitting sends the order to the pharmacist. Payment comes AFTER approval.
+// Submitting places the order. OTC/vitamin orders are approved at once; a prescription photo
+// is checked automatically (actions/place_order_action.php). Payment comes AFTER approval.
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../controllers/CartController.php';
 require_login();
@@ -36,8 +37,8 @@ require_once __DIR__ . '/layout/header.php';
 <?php show_messages(); ?>
 
 <ol class="progress">
-    <li class="current">1. Send order for review</li>
-    <li>2. Pharmacist approves</li>
+    <li class="current">1. Place order</li>
+    <li>2. <?= $needsPrescription ? 'Prescription checked automatically' : 'Approved instantly' ?></li>
     <li>3. Choose delivery / pickup &amp; pay</li>
 </ol>
 
@@ -69,7 +70,8 @@ require_once __DIR__ . '/layout/header.php';
     <?php if ($needsPrescription): ?>
         <h2>Prescription <span class="required">required</span></h2>
         <p>Your order includes a prescription-only medicine. Upload a clear photo of the prescription
-           <strong>signed by a qualified healthcare professional</strong>. The pharmacist will check it before approving.</p>
+           <strong>signed by a qualified healthcare professional</strong>. SafeMed checks it automatically in a few seconds:
+           an unsigned prescription, or one that does not list your medicine, is not accepted.</p>
         <div class="form-row-pair">
             <div class="form-group">
                 <label for="doctor_name">Name of the prescribing doctor</label>
@@ -98,7 +100,7 @@ require_once __DIR__ . '/layout/header.php';
         I confirm the information I gave is true, and I understand the pharmacy may reject an order if it raises concerns about misuse, abuse or illegal use of a medicine.
     </label>
 
-    <button type="submit">Send order for pharmacist review</button>
+    <button type="submit" id="place-order-btn"><?= $needsPrescription ? 'Place order and check prescription' : 'Place order' ?></button>
 </form>
 
 <script src="../js/checkout.js"></script>

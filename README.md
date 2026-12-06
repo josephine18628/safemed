@@ -6,23 +6,21 @@ PHP (MVC folders) + MySQL + vanilla HTML/CSS/JavaScript, with **Paystack** for p
 
 ## How an order works
 
-1. **Customer adds medicines to the cart.** For safety, nobody can have **5 or more** units of the same
-   medicine. The limit is 4 per medicine (the admin can set a lower one, e.g. 1 for an antibiotic). It
-   counts the cart **plus everything the customer ordered in the last 7 days**, so a large amount can't
-   be split into several small orders. This is checked on the server every time: when adding to the cart,
-   when changing a quantity and again at checkout.
-2. **Checkout.** If the cart has a **prescription-only** medicine, the customer must enter the doctor's
-   name and upload a photo of the **signed prescription**. Anyone can add a note about symptoms, age and
-   allergies, which helps with OTC medicines. The customer also ticks a box to confirm the information is true.
-   No money is taken at this step.
-3. **Pharmacist review (admin).** The admin sees the prescription, the health note, and a ⚠️ warning when
-   the customer recently ordered the same medicine. They **approve**, or **reject with a reason**
-   (for example possible misuse, abuse or illegal use).
-4. **After approval** the customer picks **home delivery** (GH₵ 20) or **free pharmacy pickup**, then
-   **pays with Paystack**. The server checks the payment with Paystack's API (status, reference, amount
-   and currency) before it marks the order as paid.
-5. **Dispensing.** Medicines are released only after approval **and** payment. The admin marks the order
-   *ready* (out for delivery or ready for pickup) and then *completed*.
+1. **Customer adds medicines to the cart.** Nobody can buy **5 or more** of the same medicine or
+   multivitamin. The limit is 4 per medicine (the admin can set it lower). It counts the cart plus every
+   order from the last 7 days, and the server checks it on every add, update and checkout.
+2. **Multivitamins and OTC medicines only:** the order is **approved instantly**, and the customer goes
+   straight to delivery/pickup and payment. No pharmacist is needed.
+3. **Prescription medicines:** the customer uploads a photo of the prescription, and SafeMed **scans it
+   automatically** with Claude's vision API (`scan_prescription()` in `core/helpers.php`). The AI only
+   reports what it sees; plain PHP rules decide:
+   - not a prescription, unreadable, **not signed**, or the medicine isn't on it → **rejected**, and the
+     customer is **emailed the reason**. Their cart is kept so they can try again.
+   - signed and lists every prescription medicine in the order → **approved** instantly.
+   - AI unsure (low confidence) or the API is unavailable → waits for a pharmacist (a safe fallback).
+     If the pharmacist rejects it, the customer is emailed too.
+4. **Pay** with Paystack (mobile money or card). The server verifies every payment with Paystack.
+5. **Dispense:** staff mark paid orders *ready* (out for delivery or ready for pickup), then *completed*.
 
 ## Folder structure (same pattern as shoppn)
 
@@ -112,6 +110,10 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 |---|---|
 | `DB_PASS` | the TiDB password (**required**, the only database setting not in the code) |
 | `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to create and log in to admin accounts) |
+| `ANTHROPIC_API_KEY` | key from console.anthropic.com, used to scan prescriptions. Without it, prescription orders wait for a pharmacist |
+| `BREVO_API_KEY` | key from Brevo (SMTP & API → API Keys), used to send rejection emails |
+| `MAIL_FROM_EMAIL` | the sender email you verified in Brevo (Senders) |
+| `MAIL_FROM_NAME` | *(optional)* `SafeMed Pharmacy` |
 | `PAYSTACK_PUBLIC_KEY` | `pk_test_…` (your test public key) |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` (your test secret key) |
 | `APP_URL` | *(optional)* `https://<your-app>.onrender.com` |

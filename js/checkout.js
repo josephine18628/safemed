@@ -34,7 +34,9 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!form.querySelector('input[name="confirm_truth"]').checked) {
                 e.preventDefault(); alert('Please tick the box to confirm your information is true.'); return;
             }
-            form.querySelector('button[type="submit"]').disabled = true;   // stops double orders
+            var btn = form.querySelector('button[type="submit"]');
+            btn.disabled = true;   // stops double orders
+            if (file) btn.textContent = 'Checking your prescription… please wait';
         });
     }
 });
