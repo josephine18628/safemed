@@ -109,7 +109,7 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 | Key | Value |
 |---|---|
 | `DB_PASS` | the TiDB password (**required**, the only database setting not in the code) |
-| `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to create and log in to admin accounts) |
+| `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to register admin accounts) |
 | `ANTHROPIC_API_KEY` | key from console.anthropic.com, used to scan prescriptions. Without it, prescription orders wait for a pharmacist |
 | `BREVO_API_KEY` | key from Brevo (SMTP & API → API Keys), used to send rejection emails |
 | `MAIL_FROM_EMAIL` | the sender email you verified in Brevo (Senders) |
@@ -125,11 +125,11 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 ### Step 4 — Tables (automatic) and the admin account (needs the Admin ID)
 
 1. The **first time anyone opens the site**, it creates all the tables in TiDB and adds 8 starter medicines.
-2. To become an admin, open **Admin** in the top bar (`/views/admin/register.php`) and click
-   **Create one with your Admin ID**. Enter the Admin ID plus your name, email, phone and password.
-3. Admins **log in** at `/views/admin/login.php` with **Admin ID + email + password**. Admin accounts
-   cannot log in on the normal customer login page, and normal sign-ups are always customers.
-4. After 5 wrong Admin IDs, that browser is locked out for 15 minutes.
+2. There is **no Admin link** on the site. To create an admin, open **Register** and fill in the form as usual,
+   then type the Admin ID in the optional **Admin ID** box at the bottom. With the right Admin ID the account
+   is an admin; with the box left empty it is a normal customer. A wrong Admin ID is refused, and after 5
+   wrong tries that browser is locked out for 15 minutes.
+3. **Everyone logs in the same way**, with email and password only. Admins are taken to the Orders page.
 
 What the admin can do:
 - **Medicines:** add and edit the name, picture, description, price, type, safety limit, category and brand

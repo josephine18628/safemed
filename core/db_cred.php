@@ -41,7 +41,8 @@ if (!defined('DB_HOST')) {
     // On Windows/XAMPP: C:/xampp/php/extras/ssl/cacert.pem
     define('DB_SSL_CA', env_value('DB_SSL_CA'));
 
-    // Secret Admin ID: needed to CREATE an admin account and to LOG IN as an admin.
+    // Secret Admin ID: typed in the optional Admin ID box when REGISTERING to make the account an admin.
+    // Admins then log in with just email and password.
     // Set it on Render (Environment -> ADMIN_ID) and in core/env_local.php. Never in GitHub.
     define('ADMIN_ID', env_value('ADMIN_ID'));
 

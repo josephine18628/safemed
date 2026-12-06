@@ -21,7 +21,6 @@ require_once __DIR__ . '/layout/header.php';
         <button type="submit">Log In</button>
     </form>
     <p>New to SafeMed? <a href="register.php">Create an account</a></p>
-    <p class="meta">Pharmacy staff: <a href="admin/login.php">Admin log in</a></p>
 </div>
 <script src="../js/validate.js"></script>
 <?php require_once __DIR__ . '/layout/footer.php'; ?>

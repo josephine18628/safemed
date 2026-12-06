@@ -136,7 +136,7 @@ function require_admin() {
 
 // ── Admin ID check ──────────────────────────────────────────
 // Returns null if the Admin ID is right, otherwise an error message.
-// After 5 wrong tries the browser session is locked out for 15 minutes (stops guessing).
+// Used by the registration form. After 5 wrong tries the browser session is locked out for 15 minutes (stops guessing).
 function check_admin_id($given) {
     if (ADMIN_ID === '') {
         return 'Admin access is switched off: the ADMIN_ID setting is missing on the server.';

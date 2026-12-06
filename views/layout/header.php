@@ -65,7 +65,6 @@ if (is_admin()) {
             <?php else: ?>
                 <a href="<?= ROOT_PREFIX ?>views/login.php">Log In</a>
                 <a href="<?= ROOT_PREFIX ?>views/register.php">Register</a>
-                <a href="<?= ROOT_PREFIX ?>views/admin/login.php">Admin</a>
             <?php endif; ?>
         </span>
     </nav>

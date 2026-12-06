@@ -67,6 +67,10 @@ require_once __DIR__ . '/layout/header.php';
                 <input type="tel" id="contact" name="contact" required placeholder="241234567" pattern="[0-9\s\-]{6,15}" value="<?= $v('contact') ?>">
             </div>
         </div>
+        <div class="form-group">
+            <label for="admin_id">Admin ID <span class="meta">(pharmacy staff only — customers leave this empty)</span></label>
+            <input type="password" id="admin_id" name="admin_id" autocomplete="off">
+        </div>
         <button type="submit">Register</button>
     </form>
     <p>Already have an account? <a href="login.php">Log in</a></p>

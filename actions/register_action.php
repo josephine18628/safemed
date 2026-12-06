@@ -19,6 +19,8 @@ $country   = trim(strip_tags($_POST['country'] ?? ''));
 $city      = trim(strip_tags($_POST['city'] ?? ''));
 $phoneCode = trim(strip_tags($_POST['phone_code'] ?? ''));
 $number    = trim(strip_tags($_POST['contact'] ?? ''));
+// Optional: pharmacy staff type the secret Admin ID here. Empty = normal customer.
+$adminId   = trim($_POST['admin_id'] ?? '');
 
 $old = ['firstname' => $firstname, 'lastname' => $lastname, 'email' => $email, 'country' => $country, 'city' => $city, 'phone_code' => $phoneCode, 'contact' => $number];
 
@@ -51,22 +53,37 @@ if (!preg_match('/^[0-9\s\-]{6,15}$/', $number) || !preg_match('/^\+?[0-9]{6,15}
     register_error('Enter a valid phone number (15 digits max including the country code).', $old);
 }
 
+// Admin ID given? It must be the right one (wrong guesses are counted and locked out),
+// and then the account is an admin. No Admin ID = a normal customer account.
+$role = 2;
+if ($adminId !== '') {
+    $problem = check_admin_id($adminId);
+    if ($problem !== null) {
+        register_error($problem . ' Leave the Admin ID empty if you are a customer.', $old);
+    }
+    $role = 1;
+}
+
 $controller = new CustomerController();
 $result = $controller->register([
     'name' => $name, 'email' => $email, 'pass' => $password,
     'country' => $country, 'city' => $city, 'contact' => $contact,
-]);
+], $role);
 
 if (!$result['success']) {
     register_error($result['error'], $old);
 }
 
-// Account created: log the new customer in (customers only — admins use views/admin/register.php)
+// Account created: log the new user in
 unset($_SESSION['old_register']);
 session_regenerate_id(true);
 $_SESSION['customer_id'] = (int)$result['customer_id'];
 $_SESSION['customer_name'] = $name;
 $_SESSION['customer_email'] = $email;
-$_SESSION['user_role'] = 2;
+$_SESSION['user_role'] = $role;
+if ($role === 1) {
+    $_SESSION['success'] = 'Admin account created. From now on, log in with just your email and password.';
+    redirect('../views/admin/orders.php');
+}
 $_SESSION['success'] = 'Welcome to SafeMed! Your account has been created.';
 redirect('../index.php');
