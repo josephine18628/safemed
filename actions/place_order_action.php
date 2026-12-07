@@ -3,7 +3,9 @@
 //   Only multivitamins / OTC medicines -> approved at once, the customer goes straight to payment.
 //   Prescription medicine -> the uploaded prescription photo is scanned:
 //       signed + lists the medicines -> approved;  not signed / wrong / unreadable -> rejected + email;
-//       scan unsure or unavailable -> waits for a pharmacist (safe fallback).
+//       blurry / unsure scan -> rejected with a request for a clearer photo;
+//       AI service unreachable -> no order is made, the cart is kept and the customer tries again.
+//   No order ever waits for a pharmacist.
 // No money is taken here — payment always comes after approval.
 require_once __DIR__ . '/../core/core.php';
 require_once __DIR__ . '/../core/helpers.php';
@@ -82,8 +84,9 @@ if ($prescription === null) {
     } elseif ($scan['decision'] === 'reject') {
         $decision = ['status' => 'rejected', 'note' => implode(' ', $scan['reasons']), 'source' => 'system', 'report' => $scan['report']];
     } else {
-        $decision = ['status' => 'pending_review', 'note' => null, 'source' => null, 'report' => $scan['report']];
-        error_log('Order sent to pharmacist: ' . implode(' ', $scan['reasons']));
+        // The check itself could not run. Nothing is saved and nothing is charged.
+        error_log('Prescription check unavailable: ' . implode(' ', $scan['reasons']));
+        checkout_error('We could not check your prescription just now. Nothing has been charged and your cart is saved. Please press "Place order" again in a minute.');
     }
 }
 
@@ -108,7 +111,5 @@ if ($decision['status'] === 'approved') {
     $_SESSION['error'] = 'We cannot give you this medicine: ' . implode(' ', $scan['reasons'])
         . ($emailed ? ' We have also sent this explanation to ' . $_SESSION['customer_email'] . '.' : '')
         . ' Your cart has been kept so you can try again.';
-} else {
-    $_SESSION['success'] = 'Your prescription needs a quick check by our pharmacist. You will be able to pay as soon as it is approved.';
 }
 redirect('../views/account/order_details.php?order_id=' . (int)$order_id);

@@ -17,8 +17,10 @@ PHP (MVC folders) + MySQL + vanilla HTML/CSS/JavaScript, with **Paystack** for p
    - not a prescription, unreadable, **not signed**, or the medicine isn't on it → **rejected**, and the
      customer is **emailed the reason**. Their cart is kept so they can try again.
    - signed and lists every prescription medicine in the order → **approved** instantly.
-   - AI unsure (low confidence) or the API is unavailable → waits for a pharmacist (a safe fallback).
-     If the pharmacist rejects it, the customer is emailed too.
+   - AI unsure (blurry photo, low confidence) → rejected, and the customer is asked for a clearer photo.
+   - AI service unreachable (tried 3 times) → no order is created; the cart is kept and the customer presses
+     "Place order" again a minute later. **No order ever waits for a pharmacist.**
+   - Orders left "waiting" by the older version are re-checked automatically when the customer opens My account.
 4. **Pay** with Paystack (mobile money or card). The server verifies every payment with Paystack.
 5. **Dispense:** staff mark paid orders *ready* (out for delivery or ready for pickup), then *completed*.
 
@@ -110,7 +112,7 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 |---|---|
 | `DB_PASS` | the TiDB password (**required**, the only database setting not in the code) |
 | `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to register admin accounts) |
-| `ANTHROPIC_API_KEY` | key from console.anthropic.com, used to scan prescriptions. Without it, prescription orders wait for a pharmacist |
+| `ANTHROPIC_API_KEY` | key from console.anthropic.com, used to scan prescriptions. **Required**: without it, customers cannot order prescription-only medicines (the admin Orders page shows a warning) |
 | `BREVO_API_KEY` | key from Brevo (SMTP & API → API Keys), used to send rejection emails |
 | `MAIL_FROM_EMAIL` | the sender email you verified in Brevo (Senders) |
 | `MAIL_FROM_NAME` | *(optional)* `SafeMed Pharmacy` |

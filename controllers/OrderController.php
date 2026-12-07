@@ -12,6 +12,18 @@ class OrderController {
         return $this->orderModel->placeOrder($customer_id, $symptoms, $prescription, $decision);
     }
 
+    public function systemDecide($order_id, $status, $note, $report) {
+        return $this->orderModel->systemDecide($order_id, $status, $note, $report);
+    }
+
+    public function restoreCart($order_id) {
+        return $this->orderModel->restoreCart($order_id);
+    }
+
+    public function getUnsentRejections($customer_id = null) {
+        return $this->orderModel->getUnsentRejections($customer_id === null ? null : (int)$customer_id);
+    }
+
     public function markEmailSent($order_id) {
         return $this->orderModel->markEmailSent($order_id);
     }
