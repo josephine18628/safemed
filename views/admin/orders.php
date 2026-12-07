@@ -2,10 +2,12 @@
 // Pharmacy admin: every order, grouped by status. "Paid — to dispense" is the main work queue;
 // "Needs pharmacist check" only holds prescriptions the automatic check was unsure about.
 require_once __DIR__ . '/../../core/core.php';
+require_once __DIR__ . '/../../core/helpers.php';
 require_once __DIR__ . '/../../controllers/OrderController.php';
 require_admin();
+resend_rejection_emails();   // catch up on any rejection email that failed earlier
 
-$tabs = ['paid' => 'Paid — to dispense', 'pending_review' => 'Needs pharmacist check', 'approved' => 'Approved (unpaid)',
+$tabs = ['paid' => 'Paid — to dispense', 'pending_review' => 'Older orders awaiting check', 'approved' => 'Approved (unpaid)',
          'ready' => 'Ready / out for delivery', 'completed' => 'Completed', 'rejected' => 'Rejected', 'cancelled' => 'Cancelled', '' => 'All'];
 $status = $_GET['status'] ?? 'paid';
 if (!array_key_exists($status, $tabs)) {
@@ -18,6 +20,12 @@ require_once __DIR__ . '/../layout/header.php';
 ?>
 <h1>Orders</h1>
 <?php show_messages(); ?>
+<?php if (ANTHROPIC_API_KEY === ''): ?>
+    <p class="error-message"><strong>Automatic prescription check is switched off.</strong> Add ANTHROPIC_API_KEY in Render → Environment, then redeploy. Until then, customers cannot order prescription-only medicines.</p>
+<?php endif; ?>
+<?php if (BREVO_API_KEY === '' || MAIL_FROM_EMAIL === ''): ?>
+    <p class="error-message"><strong>Rejection emails are switched off.</strong> Add BREVO_API_KEY and MAIL_FROM_EMAIL (a sender verified in Brevo) in Render → Environment, then redeploy. Rejections are emailed automatically as soon as this is set.</p>
+<?php endif; ?>
 
 <nav class="tabs">
     <?php foreach ($tabs as $key => $label): ?>

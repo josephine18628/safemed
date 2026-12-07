@@ -2,8 +2,17 @@
 require_once __DIR__ . '/../../core/core.php';
 require_once __DIR__ . '/../../controllers/CustomerController.php';
 require_once __DIR__ . '/../../controllers/OrderController.php';
+require_once __DIR__ . '/../../core/helpers.php';
 require_login();
 
+// Finish any order still waiting from the old pharmacist step
+foreach ((new OrderController())->getOrdersByCustomer((int)$_SESSION['customer_id']) as $o) {
+    if ($o['order_status'] === 'pending_review') {
+        recheck_pending_order((int)$o['order_id']);
+    }
+}
+// Send any rejection email that could not be sent earlier
+resend_rejection_emails((int)$_SESSION['customer_id']);
 $customer = (new CustomerController())->getCustomerById((int)$_SESSION['customer_id']);
 $orders = (new OrderController())->getOrdersByCustomer((int)$_SESSION['customer_id']);
 require_once __DIR__ . '/../layout/header.php';

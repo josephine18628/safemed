@@ -10,6 +10,16 @@ if (!$order) {
     $_SESSION['error'] = 'Order not found.';
     redirect('my_account.php');
 }
+// An order left waiting by the old pharmacist step is finished automatically now
+if ($order['order_status'] === 'pending_review') {
+    recheck_pending_order((int)$order['order_id']);
+    $order = (new OrderController())->getCustomerOrder($orderId, (int)$_SESSION['customer_id']);
+}
+// A rejection whose email could not be sent earlier is emailed now
+if ($order['order_status'] === 'rejected' && empty($order['email_sent'])) {
+    resend_rejection_emails((int)$_SESSION['customer_id']);
+    $order = (new OrderController())->getCustomerOrder($orderId, (int)$_SESSION['customer_id']);
+}
 $status = $order['order_status'];
 $steps = ['approved' => 'Approved', 'paid' => 'Paid', 'ready' => 'Ready / on the way', 'completed' => 'Completed'];
 $stepKeys = array_keys($steps);
@@ -35,8 +45,8 @@ require_once __DIR__ . '/../layout/header.php';
 <?php if ($status === 'rejected'): ?>
     <p class="error-message"><strong>SafeMed cannot give you the medicines in this order.</strong>
         <?= $order['review_note'] ? 'Reason: ' . e($order['review_note']) : '' ?>
-        <?= !empty($order['email_sent']) ? '<br>This explanation was also emailed to ' . e($order['customer_email']) . '.' : '' ?>
-        <br>You were not charged. Your cart was kept, so you can <a href="../cart.php">check out again</a> with a clear photo of a signed prescription.</p>
+        <?= !empty($order['email_sent']) ? '<br>This explanation was also emailed to ' . e($order['customer_email']) . '.' : '<br>We are sending this explanation to ' . e($order['customer_email']) . '.' ?>
+        <br>You were not charged. The items are in your cart, so you can <a href="../cart.php">check out again</a> with a clear photo of a signed prescription.</p>
 <?php elseif ($order['review_note'] && $order['review_source'] === 'pharmacist'): ?>
     <p class="notice">Pharmacist note: <?= e($order['review_note']) ?></p>
 <?php elseif ($order['review_note']): ?>
@@ -78,7 +88,7 @@ require_once __DIR__ . '/../layout/header.php';
 </section>
 
 <?php if ($status === 'pending_review'): ?>
-    <p class="notice">⏳ The automatic check could not confirm your prescription, so a pharmacist is checking it. Come back to this page (or <strong>My orders</strong>) to pay once it is approved.</p>
+    <p class="notice">⏳ Our automatic prescription check is busy right now. <a href="order_details.php?order_id=<?= (int)$order['order_id'] ?>">Refresh this page</a> in a minute to finish the check.</p>
 <?php endif; ?>
 
 <?php if ($status === 'approved'): ?>

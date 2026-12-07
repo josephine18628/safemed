@@ -208,7 +208,7 @@ function type_label($type) {
 
 function status_label($status) {
     $labels = [
-        'pending_review' => 'Waiting for a pharmacist check',
+        'pending_review' => 'Checking your prescription',
         'approved'       => 'Approved — choose delivery or pickup and pay',
         'rejected'       => 'Not approved (see reason)',
         'cancelled'      => 'Cancelled',

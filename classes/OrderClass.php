@@ -212,6 +212,50 @@ class OrderClass extends Database {
     }
 
     // Remembers that the rejection email was delivered to the email service
+    // Automatic decision on an order that was waiting (only changes it while still pending_review)
+    public function systemDecide($order_id, $status, $note, $report) {
+        $now = date('Y-m-d H:i:s');
+        $note = substr($note, 0, 500);
+        $report = $report !== null ? json_encode($report) : null;
+        $stmt = $this->conn->prepare("UPDATE orders SET order_status = ?, review_note = ?, review_source = 'system', reviewed_at = ?, ai_report = ? WHERE order_id = ? AND order_status = 'pending_review'");
+        $stmt->bind_param('ssssi', $status, $note, $now, $report, $order_id);
+        $stmt->execute();
+        $changed = $stmt->affected_rows === 1;
+        $stmt->close();
+        return $changed;
+    }
+
+    // Puts a rejected order's items back in the customer's cart (keeps anything already there)
+    public function restoreCart($order_id) {
+        $stmt = $this->conn->prepare(
+            "INSERT IGNORE INTO cart (p_id, ip_add, c_id, qty)
+             SELECT od.product_id, 'restored', o.customer_id, od.qty
+               FROM orderdetails od JOIN orders o ON o.order_id = od.order_id
+              WHERE od.order_id = ?"
+        );
+        $stmt->bind_param('i', $order_id);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    // Rejected orders (last 14 days) whose rejection email has not gone out yet
+    public function getUnsentRejections($customer_id = null) {
+        $since = date('Y-m-d H:i:s', strtotime('-14 days'));
+        $sql = "SELECT order_id FROM orders WHERE order_status = 'rejected' AND email_sent = 0
+                  AND COALESCE(reviewed_at, order_date) >= ?";
+        if ($customer_id !== null) {
+            $stmt = $this->conn->prepare($sql . ' AND customer_id = ? ORDER BY order_id LIMIT 10');
+            $stmt->bind_param('si', $since, $customer_id);
+        } else {
+            $stmt = $this->conn->prepare($sql . ' ORDER BY order_id LIMIT 10');
+            $stmt->bind_param('s', $since);
+        }
+        $stmt->execute();
+        $ids = array_map('intval', array_column($stmt->get_result()->fetch_all(MYSQLI_ASSOC), 'order_id'));
+        $stmt->close();
+        return $ids;
+    }
+
     public function markEmailSent($order_id) {
         $stmt = $this->conn->prepare('UPDATE orders SET email_sent = 1 WHERE order_id = ?');
         $stmt->bind_param('i', $order_id);
