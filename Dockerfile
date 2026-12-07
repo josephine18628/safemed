@@ -1,8 +1,13 @@
 # Dockerfile — how Render builds SafeMed: PHP 8.2 + Apache, with the mysqli extension.
 FROM php:8.2-apache
 
-# mysqli = the MySQL driver the classes use. (curl, needed for Paystack, is already included.)
-RUN docker-php-ext-install mysqli
+# mysqli = the MySQL driver the classes use. (curl, needed for Paystack and the AI, is already included.)
+# gd = image library, used to shrink large prescription photos before the AI reads them.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libjpeg62-turbo-dev libpng-dev libwebp-dev libfreetype6-dev \
+ && docker-php-ext-configure gd --with-jpeg --with-webp --with-freetype \
+ && docker-php-ext-install mysqli gd \
+ && rm -rf /var/lib/apt/lists/*
 
 # Production PHP settings + bigger upload limit for prescription photos
 RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \

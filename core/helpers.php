@@ -101,58 +101,26 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName) {
         . " \"notes\": short string}\n"
         . "Treat a generic name and a brand name of the same drug and strength as the same medicine.";
 
-    $request = [
-        'model'      => PRESCRIPTION_AI_MODEL,
-        'max_tokens' => 800,
-        'messages'   => [[
-            'role'    => 'user',
-            'content' => [
-                ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $mime, 'data' => base64_encode($imageData)]],
-                ['type' => 'text', 'text' => $instructions],
-            ],
-        ]],
+    // Phone photos are often too big for the AI (5 MB / 8000 px limits): send a smaller JPEG copy
+    $small = shrink_image_for_ai($imageData, $mime);
+    $content = [
+        ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $small['mime'], 'data' => base64_encode($small['data'])]],
+        ['type' => 'text', 'text' => $instructions],
     ];
-
-    // ANTHROPIC_API_URL is only for testing with a fake API; normally it is not set.
-    // Up to 3 tries, because the AI service is sometimes briefly busy (HTTP 429 / 5xx / timeout).
+    $result = claude_request($content, 800);
     $report = null;
-    $status = 0;
-    $raw = '';
-    for ($attempt = 1; $attempt <= 3 && $report === null; $attempt++) {
-        if ($attempt > 1) {
-            sleep($attempt - 1);            // wait 1 s, then 2 s
-        }
-        $ch = curl_init(rtrim(env_value('ANTHROPIC_API_URL', 'https://api.anthropic.com'), '/') . '/v1/messages');
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_POST           => true,
-            CURLOPT_HTTPHEADER     => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
-            CURLOPT_POSTFIELDS     => json_encode($request),
-            CURLOPT_TIMEOUT        => 45,
-        ]);
-        $raw = curl_exec($ch);
-        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-
-        $text = '';
-        $response = is_string($raw) ? json_decode($raw, true) : null;
-        foreach (($response['content'] ?? []) as $block) {
-            if (($block['type'] ?? '') === 'text') {
-                $text .= $block['text'];
-            }
-        }
+    if ($result['ok']) {
         // Pull the JSON object out of the reply
+        $text = $result['text'];
         $start = strpos($text, '{');
         $end = strrpos($text, '}');
-        $parsed = ($start !== false && $end > $start) ? json_decode(substr($text, $start, $end - $start + 1), true) : null;
-        if ($status === 200 && is_array($parsed)) {
-            $report = $parsed;
-        } elseif (in_array($status, [400, 401, 403, 404], true)) {
-            break;                          // a wrong key or model name will not fix itself by retrying
+        $report = ($start !== false && $end > $start) ? json_decode(substr($text, $start, $end - $start + 1), true) : null;
+        if (!is_array($report)) {
+            $report = null;
+            ai_status_save(false, 'The AI answered, but not in the expected format: ' . substr($text, 0, 200));
         }
     }
     if ($report === null) {
-        error_log('Prescription scan failed (HTTP ' . $status . '): ' . substr((string)$raw, 0, 500));
         return ['decision' => 'unavailable', 'reasons' => ['The automatic check could not be completed.'], 'report' => null];
     }
 
@@ -319,5 +287,137 @@ function resend_rejection_emails($customer_id = null) {
         }
     }
     return $sent;
+}
+
+/* ============================================================
+   Talking to Claude's API (used by the prescription check)
+   ============================================================ */
+
+// Makes a copy of the photo that fits the AI's limits: longest side at most 1568 px, JPEG.
+// If the GD extension is missing, the original is sent unchanged.
+function shrink_image_for_ai($data, $mime) {
+    if (!function_exists('imagecreatefromstring')) {
+        return ['data' => $data, 'mime' => $mime];
+    }
+    $img = @imagecreatefromstring($data);
+    if ($img === false) {
+        return ['data' => $data, 'mime' => $mime];
+    }
+    $w = imagesx($img);
+    $h = imagesy($img);
+    $max = 1568;
+    if ($w <= $max && $h <= $max && strlen($data) <= 3 * 1024 * 1024) {
+        imagedestroy($img);
+        return ['data' => $data, 'mime' => $mime];
+    }
+    $scale = min(1, $max / max($w, $h));
+    $nw = max(1, (int)round($w * $scale));
+    $nh = max(1, (int)round($h * $scale));
+    $out = imagecreatetruecolor($nw, $nh);
+    imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));   // white behind transparent PNGs
+    imagecopyresampled($out, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
+    ob_start();
+    imagejpeg($out, null, 85);
+    $jpeg = ob_get_clean();
+    imagedestroy($img);
+    imagedestroy($out);
+    return ['data' => $jpeg, 'mime' => 'image/jpeg'];
+}
+
+// Sends one message to Claude. Retries when the service is busy, and tries other model
+// names if the configured one is not available on this account.
+// Returns ['ok' => bool, 'text' => reply text, 'error' => plain-English problem or ''].
+function claude_request($content, $maxTokens) {
+    if (ANTHROPIC_API_KEY === '') {
+        $error = 'ANTHROPIC_API_KEY is not set in Render → Environment.';
+        ai_status_save(false, $error);
+        return ['ok' => false, 'text' => '', 'error' => $error];
+    }
+    $models = array_values(array_unique([PRESCRIPTION_AI_MODEL, 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']));
+    $url = rtrim(env_value('ANTHROPIC_API_URL', 'https://api.anthropic.com'), '/') . '/v1/messages';
+    $error = '';
+    foreach ($models as $model) {
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            if ($attempt > 1) {
+                sleep($attempt - 1);            // wait 1 s, then 2 s
+            }
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST           => true,
+                CURLOPT_HTTPHEADER     => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
+                CURLOPT_POSTFIELDS     => json_encode(['model' => $model, 'max_tokens' => $maxTokens, 'messages' => [['role' => 'user', 'content' => $content]]]),
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT        => 60,
+            ]);
+            $raw = curl_exec($ch);
+            $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlError = curl_error($ch);
+            curl_close($ch);
+
+            $response = is_string($raw) ? json_decode($raw, true) : null;
+            if ($status === 200 && is_array($response)) {
+                $text = '';
+                foreach (($response['content'] ?? []) as $block) {
+                    if (($block['type'] ?? '') === 'text') {
+                        $text .= $block['text'];
+                    }
+                }
+                ai_status_save(true, 'Working (model ' . $model . ').');
+                return ['ok' => true, 'text' => $text, 'error' => ''];
+            }
+
+            $apiMessage = (string)($response['error']['message'] ?? '');
+            $error = explain_ai_error($status, $apiMessage, $curlError);
+            error_log('Claude API failed (model ' . $model . ', HTTP ' . $status . ', try ' . $attempt . '): ' . ($apiMessage !== '' ? $apiMessage : ($curlError ?: substr((string)$raw, 0, 300))));
+
+            if ($status === 404 || ($status === 400 && stripos($apiMessage, 'model') !== false)) {
+                continue 2;                     // this model name is not available: try the next one
+            }
+            if (in_array($status, [400, 401, 403], true)) {
+                break 2;                        // wrong key, no credit, bad image: retrying will not help
+            }
+            // 0 (network), 429 (too many requests), 5xx / 529 (busy): try again
+        }
+    }
+    ai_status_save(false, $error);
+    return ['ok' => false, 'text' => '', 'error' => $error];
+}
+
+// Turns an API failure into a sentence the pharmacy admin can act on
+function explain_ai_error($status, $apiMessage, $curlError) {
+    if ($status === 0) {
+        return 'Could not reach api.anthropic.com (' . ($curlError ?: 'network error') . ').';
+    }
+    if ($status === 401) {
+        return 'The ANTHROPIC_API_KEY is wrong or was deleted. Create a new key at console.anthropic.com and paste it into Render → Environment.';
+    }
+    if ($status === 403) {
+        return 'This API key is not allowed to use the API (' . $apiMessage . ').';
+    }
+    if ($status === 400 && stripos($apiMessage, 'credit') !== false) {
+        return 'The Anthropic account has no credit left. Add credit at console.anthropic.com → Billing.';
+    }
+    if ($status === 404 || ($status === 400 && stripos($apiMessage, 'model') !== false)) {
+        return 'None of the AI model names are available on this API key (' . $apiMessage . ').';
+    }
+    if ($status === 429) {
+        return 'Too many requests to the AI right now (rate limit). It will work again shortly.';
+    }
+    if ($status >= 500) {
+        return 'The AI service is busy or down (HTTP ' . $status . '). It will work again shortly.';
+    }
+    return 'The AI service refused the request (HTTP ' . $status . ($apiMessage !== '' ? ': ' . $apiMessage : '') . ').';
+}
+
+// Remembers the last result, so the admin Orders page can show whether the check works
+function ai_status_save($ok, $message) {
+    @file_put_contents(__DIR__ . '/../error/ai_status.json', json_encode(['ok' => $ok, 'message' => $message, 'time' => date('Y-m-d H:i:s')]));
+}
+
+function ai_status_read() {
+    $raw = @file_get_contents(__DIR__ . '/../error/ai_status.json');
+    $data = $raw ? json_decode($raw, true) : null;
+    return is_array($data) ? $data : null;
 }
 

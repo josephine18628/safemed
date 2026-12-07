@@ -20,9 +20,23 @@ require_once __DIR__ . '/../layout/header.php';
 ?>
 <h1>Orders</h1>
 <?php show_messages(); ?>
-<?php if (ANTHROPIC_API_KEY === ''): ?>
-    <p class="error-message"><strong>Automatic prescription check is switched off.</strong> Add ANTHROPIC_API_KEY in Render → Environment, then redeploy. Until then, customers cannot order prescription-only medicines.</p>
-<?php endif; ?>
+<?php $aiStatus = ai_status_read(); ?>
+<section class="checkout-box">
+    <h2>Automatic prescription check</h2>
+    <?php if (ANTHROPIC_API_KEY === ''): ?>
+        <p class="error-message"><strong>Switched off:</strong> add ANTHROPIC_API_KEY in Render → Environment, then redeploy. Until then, customers cannot order prescription-only medicines.</p>
+    <?php elseif ($aiStatus === null): ?>
+        <p>Not used yet. Press the button to test it.</p>
+    <?php elseif ($aiStatus['ok']): ?>
+        <p class="success-message">✅ <?= e($aiStatus['message']) ?> Last checked <?= e(date('j M, g:i a', strtotime($aiStatus['time']))) ?>.</p>
+    <?php else: ?>
+        <p class="error-message">❌ Last attempt failed (<?= e(date('j M, g:i a', strtotime($aiStatus['time']))) ?>): <?= e($aiStatus['message']) ?></p>
+    <?php endif; ?>
+    <form action="../../actions/test_ai_action.php" method="POST">
+        <?= csrf_field() ?>
+        <button type="submit" class="btn btn-small">Test the prescription check</button>
+    </form>
+</section>
 <?php if (BREVO_API_KEY === '' || MAIL_FROM_EMAIL === ''): ?>
     <p class="error-message"><strong>Rejection emails are switched off.</strong> Add BREVO_API_KEY and MAIL_FROM_EMAIL (a sender verified in Brevo) in Render → Environment, then redeploy. Rejections are emailed automatically as soon as this is set.</p>
 <?php endif; ?>

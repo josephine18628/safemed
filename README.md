@@ -20,6 +20,9 @@ PHP (MVC folders) + MySQL + vanilla HTML/CSS/JavaScript, with **Paystack** for p
    - AI unsure (blurry photo, low confidence) → rejected, and the customer is asked for a clearer photo.
    - AI service unreachable (tried 3 times) → no order is created; the cart is kept and the customer presses
      "Place order" again a minute later. **No order ever waits for a pharmacist.**
+   - The admin Orders page shows whether the check is working, with the exact reason if not
+     (wrong key, no credit, model not available, service busy), and a **Test the prescription check** button.
+   - Large phone photos are shrunk (max 1568 px, JPEG) before the AI reads them.
    - Orders left "waiting" by the older version are re-checked automatically when the customer opens My account.
 4. **Pay** with Paystack (mobile money or card). The server verifies every payment with Paystack.
 5. **Dispense:** staff mark paid orders *ready* (out for delivery or ready for pickup), then *completed*.
