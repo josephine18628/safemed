@@ -29,6 +29,8 @@ class OrderClass extends Database {
     //              'source' => 'system'|null, 'report' => array|null]
     // A rejected order keeps the cart, so the customer can try again with a better prescription photo.
     // Returns the new order_id, or false.
+    // $decision['product_ids'] (optional) = the cart products that go into the order; the others stay
+    // in the cart. $decision['refused'] (optional) = [['product_id','title','qty','reason'], ...]
     public function placeOrder($customer_id, $symptoms, $prescription, $decision) {
         $this->conn->begin_transaction();
         try {
@@ -42,6 +44,10 @@ class OrderClass extends Database {
             $stmt->execute();
             $items = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
+            if (isset($decision['product_ids']) && $decision['status'] !== 'rejected') {
+                $wanted = array_map('intval', $decision['product_ids']);
+                $items = array_values(array_filter($items, fn($item) => in_array((int)$item['p_id'], $wanted, true)));
+            }
             if (empty($items)) {
                 $this->conn->rollback();
                 return false;
@@ -61,8 +67,9 @@ class OrderClass extends Database {
             $source = $decision['source'];
             $reviewedAt = $source !== null ? $now : null;
             $report = $decision['report'] !== null ? json_encode($decision['report']) : null;
-            $stmt = $this->conn->prepare('INSERT INTO orders (customer_id, invoice_no, order_date, order_status, symptoms, subtotal, review_note, review_source, reviewed_at, ai_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            $stmt->bind_param('iisssdssss', $customer_id, $invoice, $now, $status, $symptoms, $subtotal, $note, $source, $reviewedAt, $report);
+            $refusedJson = !empty($decision['refused']) ? json_encode(array_values($decision['refused'])) : null;
+            $stmt = $this->conn->prepare('INSERT INTO orders (customer_id, invoice_no, order_date, order_status, symptoms, subtotal, review_note, review_source, reviewed_at, ai_report, refused_items) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt->bind_param('iisssdsssss', $customer_id, $invoice, $now, $status, $symptoms, $subtotal, $note, $source, $reviewedAt, $report, $refusedJson);
             $stmt->execute();
             $order_id = $stmt->insert_id;
             $stmt->close();
@@ -86,11 +93,15 @@ class OrderClass extends Database {
                 $stmt->close();
             }
 
-            // 4. Empty the cart (not for a rejected order: the customer may try again)
+            // 4. Take the ordered medicines out of the cart. Refused medicines stay in the cart,
+            //    and a fully rejected order leaves the whole cart, so the customer can try again.
             if ($status !== 'rejected') {
-                $stmt = $this->conn->prepare('DELETE FROM cart WHERE c_id = ?');
-                $stmt->bind_param('i', $customer_id);
-                $stmt->execute();
+                $stmt = $this->conn->prepare('DELETE FROM cart WHERE c_id = ? AND p_id = ?');
+                foreach ($items as $item) {
+                    $pid = (int)$item['p_id'];
+                    $stmt->bind_param('ii', $customer_id, $pid);
+                    $stmt->execute();
+                }
                 $stmt->close();
             }
 
@@ -225,23 +236,60 @@ class OrderClass extends Database {
         return $changed;
     }
 
-    // Puts a rejected order's items back in the customer's cart (keeps anything already there)
-    public function restoreCart($order_id) {
+    // Puts medicines back in the customer's cart (keeps anything already there).
+    // $refused = null: every item of the order; otherwise the given [['product_id','qty'], ...]
+    public function restoreCart($order_id, $refused = null) {
+        if ($refused === null) {
+            $stmt = $this->conn->prepare(
+                "INSERT IGNORE INTO cart (p_id, ip_add, c_id, qty)
+                 SELECT od.product_id, 'restored', o.customer_id, od.qty
+                   FROM orderdetails od JOIN orders o ON o.order_id = od.order_id
+                  WHERE od.order_id = ?"
+            );
+            $stmt->bind_param('i', $order_id);
+            $stmt->execute();
+            $stmt->close();
+            return;
+        }
         $stmt = $this->conn->prepare(
             "INSERT IGNORE INTO cart (p_id, ip_add, c_id, qty)
-             SELECT od.product_id, 'restored', o.customer_id, od.qty
-               FROM orderdetails od JOIN orders o ON o.order_id = od.order_id
-              WHERE od.order_id = ?"
+             SELECT ?, 'restored', customer_id, ? FROM orders WHERE order_id = ?"
         );
-        $stmt->bind_param('i', $order_id);
+        foreach ($refused as $item) {
+            $pid = (int)$item['product_id'];
+            $qty = (int)$item['qty'];
+            $stmt->bind_param('iii', $pid, $qty, $order_id);
+            $stmt->execute();
+        }
+        $stmt->close();
+    }
+
+    // Takes refused medicines out of an order, records them and recalculates the subtotal
+    public function removeRefusedItems($order_id, $refused) {
+        $stmt = $this->conn->prepare('DELETE FROM orderdetails WHERE order_id = ? AND product_id = ?');
+        foreach ($refused as $item) {
+            $pid = (int)$item['product_id'];
+            $stmt->bind_param('ii', $order_id, $pid);
+            $stmt->execute();
+        }
+        $stmt->close();
+        $json = json_encode(array_values($refused));
+        $stmt = $this->conn->prepare(
+            'UPDATE orders SET refused_items = ?,
+                    subtotal = (SELECT COALESCE(ROUND(SUM(qty * unit_price), 2), 0) FROM orderdetails WHERE order_id = ?)
+              WHERE order_id = ?'
+        );
+        $stmt->bind_param('sii', $json, $order_id, $order_id);
         $stmt->execute();
         $stmt->close();
     }
 
+
     // Rejected orders (last 14 days) whose rejection email has not gone out yet
     public function getUnsentRejections($customer_id = null) {
         $since = date('Y-m-d H:i:s', strtotime('-14 days'));
-        $sql = "SELECT order_id FROM orders WHERE order_status = 'rejected' AND email_sent = 0
+        $sql = "SELECT order_id FROM orders WHERE (order_status = 'rejected' OR refused_items IS NOT NULL) AND email_sent = 0
+                  AND order_status <> 'cancelled'
                   AND COALESCE(reviewed_at, order_date) >= ?";
         if ($customer_id !== null) {
             $stmt = $this->conn->prepare($sql . ' AND customer_id = ? ORDER BY order_id LIMIT 10');

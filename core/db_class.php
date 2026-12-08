@@ -48,7 +48,7 @@ class Database {
     // this creates every table from database/safemed.sql and adds the starter medicines.
     // A small marker file remembers that the check passed, so later requests skip it.
     private static function ensureTables($conn) {
-        $marker = sys_get_temp_dir() . '/safemed_tables_v2_' . md5(DB_HOST . DB_NAME);
+        $marker = sys_get_temp_dir() . '/safemed_tables_v3_' . md5(DB_HOST . DB_NAME);
         if (is_file($marker)) {
             return;
         }
@@ -63,6 +63,7 @@ class Database {
             'review_source' => 'VARCHAR(20) DEFAULT NULL',
             'ai_report'     => 'TEXT DEFAULT NULL',
             'email_sent'    => 'TINYINT(1) NOT NULL DEFAULT 0',
+            'refused_items' => 'TEXT DEFAULT NULL',     // version 3: medicines left out of a partly approved order
         ];
         foreach ($newColumns as $column => $definition) {
             if ($conn->query("SHOW COLUMNS FROM orders LIKE '$column'")->num_rows === 0) {

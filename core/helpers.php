@@ -97,6 +97,7 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName) {
         . " \"date\": string or null,\n"
         . " \"medicines_on_prescription\": [strings],\n"
         . " \"order_medicines\": [{\"number\": the number from the order list, \"on_prescription\": true/false}] (one entry per numbered medicine),\n"
+        . " \"signs_of_tampering\": true/false (the prescription looks forged, edited or altered: e.g. medicine names or quantities added in different ink or handwriting, digitally edited text, a pasted signature),\n"
         . " \"confidence\": \"high\", \"medium\" or \"low\",\n"
         . " \"notes\": short string}\n"
         . "Treat a generic name and a brand name of the same drug and strength as the same medicine.";
@@ -121,39 +122,55 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName) {
         }
     }
     if ($report === null) {
-        return ['decision' => 'unavailable', 'reasons' => ['The automatic check could not be completed.'], 'report' => null];
+        return ['decision' => 'unavailable', 'approved' => [], 'refused' => [], 'reasons' => ['The automatic check could not be completed.'], 'report' => null];
     }
 
-    // ── Decision rules ──
-    $reasons = [];
+    // ── Decision rules ── (plain PHP, so the AI never decides on its own)
+    // Each prescription-only medicine gets its own verdict, so a customer can still buy
+    // the medicines that pass. Result:
+    //   approve    = every prescription medicine is allowed
+    //   partial    = some allowed, some refused (refused ones are listed with a reason)
+    //   reject     = none allowed
+    //   suspicious = the prescription looks forged/altered: nothing in the order is sold
+    $all = array_keys($medicineNames);
+    $refuseAll = function ($reason) use ($all, $report) {
+        return ['decision' => 'reject', 'approved' => [], 'refused' => array_fill_keys($all, $reason), 'reasons' => [$reason], 'report' => $report];
+    };
     if (empty($report['is_prescription'])) {
-        $reasons[] = 'The uploaded image is not a medical prescription.';
-    } elseif (empty($report['readable'])) {
-        $reasons[] = 'The prescription could not be read clearly. Please upload a sharper, well-lit photo of the whole prescription.';
-    } else {
-        if (empty($report['is_signed'])) {
-            $reasons[] = 'The prescription is not signed by the prescribing doctor. Prescription medicines can only be given against a signed prescription.';
-        }
-        // Every prescription-only medicine in the order must be on the prescription
-        $found = [];
-        foreach (($report['order_medicines'] ?? []) as $m) {
-            if (is_array($m) && isset($m['number'])) {
-                $found[(int)$m['number']] = !empty($m['on_prescription']);
-            }
-        }
-        foreach ($medicineNames as $i => $name) {
-            if (empty($found[$i + 1])) {
-                $reasons[] = '"' . $name . '" is not written on the prescription you uploaded.';
-            }
+        return $refuseAll('The uploaded image is not a medical prescription.');
+    }
+    if (!empty($report['signs_of_tampering'])) {
+        $reason = 'The prescription appears to have been altered or is not genuine, so we cannot sell you any medicine on this order. If this is a mistake, please visit the pharmacy with your original prescription.';
+        return ['decision' => 'suspicious', 'approved' => [], 'refused' => array_fill_keys($all, $reason), 'reasons' => [$reason], 'report' => $report];
+    }
+    if (empty($report['readable']) || ($report['confidence'] ?? 'low') === 'low') {
+        return $refuseAll('We could not read your prescription clearly enough to check it. Please upload a sharp, well-lit photo of the whole prescription, showing the medicine names and the doctor\'s signature.');
+    }
+    if (empty($report['is_signed'])) {
+        return $refuseAll('The prescription is not signed by the prescribing doctor. Prescription medicines can only be given against a signed prescription.');
+    }
+    // Signed, genuine-looking and readable: allow each medicine that is written on it
+    $found = [];
+    foreach (($report['order_medicines'] ?? []) as $m) {
+        if (is_array($m) && isset($m['number'])) {
+            $found[(int)$m['number']] = !empty($m['on_prescription']);
         }
     }
-    if (!empty($reasons)) {
-        return ['decision' => 'reject', 'reasons' => $reasons, 'report' => $report];
+    $approved = [];
+    $refused = [];
+    foreach ($medicineNames as $i => $name) {
+        if (!empty($found[$i + 1])) {
+            $approved[] = $i;
+        } else {
+            $refused[$i] = 'It is not written on the prescription you uploaded.';
+        }
     }
-    if (($report['confidence'] ?? 'low') === 'low') {
-        return ['decision' => 'reject', 'reasons' => ['We could not check your prescription with confidence. Please upload a sharp, well-lit photo of the whole prescription, showing the medicine names and the doctor\'s signature.'], 'report' => $report];
+    $reasons = [];
+    foreach ($refused as $i => $reason) {
+        $reasons[] = '"' . $medicineNames[$i] . '": ' . $reason;
     }
-    return ['decision' => 'approve', 'reasons' => [], 'report' => $report];
+    $decision = empty($refused) ? 'approve' : (empty($approved) ? 'reject' : 'partial');
+    return ['decision' => $decision, 'approved' => $approved, 'refused' => $refused, 'reasons' => $reasons, 'report' => $report];
 }
 
 /* ============================================================
@@ -205,6 +222,9 @@ function send_rejection_email($order, $reasons) {
     foreach ($order['items'] as $item) {
         $items[] = '- ' . $item['product_title'] . ' x ' . (int)$item['qty'];
     }
+    foreach (order_refused_items($order) as $item) {
+        $items[] = '- ' . $item['title'] . ' x ' . (int)$item['qty'];
+    }
     $body = 'Dear ' . $order['customer_name'] . ",\n\n"
           . 'We are sorry, but SafeMed cannot give you the medicines in your order #' . (int)$order['invoice_no'] . ":\n"
           . implode("\n", $items) . "\n\n"
@@ -214,6 +234,42 @@ function send_rejection_email($order, $reasons) {
           . "For help, reply to this email or visit the pharmacy.\n\n"
           . "SafeMed Pharmacy, Accra";
     return send_email($order['customer_email'], $order['customer_name'], 'SafeMed: your order #' . (int)$order['invoice_no'] . ' could not be approved', $body);
+}
+
+// The medicines left out of an order (saved as JSON on the order): [['title','qty','reason'], ...]
+function order_refused_items($order) {
+    $list = !empty($order['refused_items']) ? json_decode($order['refused_items'], true) : [];
+    return is_array($list) ? $list : [];
+}
+
+// Part of the order is approved, part is not: explain the medicines we cannot sell
+function send_partial_refusal_email($order) {
+    $refused = [];
+    foreach (order_refused_items($order) as $item) {
+        $refused[] = '- ' . $item['title'] . ' x ' . (int)$item['qty'] . "\n  Reason: " . $item['reason'];
+    }
+    $approved = [];
+    foreach ($order['items'] as $item) {
+        $approved[] = '- ' . $item['product_title'] . ' x ' . (int)$item['qty'];
+    }
+    $body = 'Dear ' . $order['customer_name'] . ",\n\n"
+          . 'Thank you for your order #' . (int)$order['invoice_no'] . " at SafeMed.\n\n"
+          . "We cannot sell you the following medicine(s):\n" . implode("\n", $refused) . "\n\n"
+          . "You will not be charged for them. They are still in your cart, so you can order them again later with a valid prescription signed by your doctor.\n\n"
+          . "The rest of your order is approved and you can pay for it on SafeMed (My account > My orders):\n"
+          . implode("\n", $approved) . "\n\n"
+          . "For help, reply to this email or visit the pharmacy.\n\n"
+          . "SafeMed Pharmacy, Accra";
+    return send_email($order['customer_email'], $order['customer_name'], 'SafeMed: some medicines in order #' . (int)$order['invoice_no'] . ' cannot be sold', $body);
+}
+
+// Sends whichever explanation fits the order (full rejection or partial refusal)
+function send_order_explanation_email($order) {
+    if ($order['order_status'] === 'rejected') {
+        $reason = trim((string)$order['review_note']);
+        return send_rejection_email($order, [$reason !== '' ? $reason : 'Your prescription could not be accepted.']);
+    }
+    return send_partial_refusal_email($order);
 }
 
 /* ============================================================
@@ -232,19 +288,21 @@ function recheck_pending_order($order_id) {
         return $order ? $order['order_status'] : false;
     }
     $image = $controller->getPrescriptionImage($order_id);
-    $rxNames = [];
+    $rxItems = [];
     foreach ($order['items'] as $item) {
         if ($item['product_type'] === 'prescription') {
-            $rxNames[] = $item['product_title'];
+            $rxItems[] = $item;
         }
     }
-    if (!$image || empty($rxNames)) {
-        // Nothing needs a prescription (or no photo was saved): decide by the plain rule
-        $ok = empty($rxNames);
-        $reasons = $ok ? [] : ['No prescription photo was found for this order.'];
-        $scan = ['decision' => $ok ? 'approve' : 'reject', 'reasons' => $reasons, 'report' => null];
+    if (empty($rxItems)) {
+        $controller->systemDecide($order_id, 'approved', 'Approved automatically: multivitamins / over-the-counter medicines within the safety limit.', null);
+        return 'approved';
+    }
+    if ($image) {
+        $scan = scan_prescription($image['image_data'], $image['image_mime'], array_column($rxItems, 'product_title'), (string)$order['doctor_name']);
     } else {
-        $scan = scan_prescription($image['image_data'], $image['image_mime'], $rxNames, (string)$order['doctor_name']);
+        $reason = 'No prescription photo was found for this order.';
+        $scan = ['decision' => 'reject', 'approved' => [], 'refused' => array_fill_keys(array_keys($rxItems), $reason), 'reasons' => [$reason], 'report' => null];
     }
     if ($scan['decision'] === 'unavailable') {
         return 'pending_review';
@@ -253,18 +311,30 @@ function recheck_pending_order($order_id) {
         $controller->systemDecide($order_id, 'approved', 'Prescription checked automatically: signed and lists the prescribed medicines.', $scan['report']);
         return 'approved';
     }
-    $controller->systemDecide($order_id, 'rejected', implode(' ', $scan['reasons']), $scan['report']);
-    $controller->restoreCart($order_id);
-    if (send_rejection_email($controller->getOrderById($order_id), $scan['reasons'])) {
+    // Medicines that passed + every non-prescription medicine stay; the rest are taken out
+    $refused = [];
+    foreach ($scan['refused'] as $i => $reason) {
+        $refused[] = ['product_id' => (int)$rxItems[$i]['product_id'], 'title' => $rxItems[$i]['product_title'], 'qty' => (int)$rxItems[$i]['qty'], 'reason' => $reason];
+    }
+    $keepsSomething = $scan['decision'] !== 'suspicious' && count($refused) < count($order['items']);
+    if ($keepsSomething) {
+        $controller->removeRefusedItems($order_id, $refused);
+        $controller->systemDecide($order_id, 'approved', 'Partly approved: some prescription medicines were refused.', $scan['report']);
+    } else {
+        $controller->systemDecide($order_id, 'rejected', implode(' ', $scan['reasons']), $scan['report']);
+    }
+    $controller->restoreCart($order_id, $keepsSomething ? $refused : null);
+    if (send_order_explanation_email($controller->getOrderById($order_id))) {
         $controller->markEmailSent($order_id);
     }
-    return 'rejected';
+    return $keepsSomething ? 'approved' : 'rejected';
 }
 
 /* ============================================================
-   Make sure every rejected customer gets their email
+   Make sure every refused medicine is explained by email
    ============================================================
-   If the rejection email could not be sent at the moment of rejection (Brevo busy,
+   Covers fully rejected orders and approved orders with some medicines left out.
+   If the email could not be sent at the moment of rejection (Brevo busy,
    key not set yet...), the order keeps email_sent = 0. This sends those emails again,
    using the reason saved on the order. It runs when the customer opens My account or
    an order, and when the admin opens the Orders page, so no rejection is left unexplained.
@@ -274,12 +344,7 @@ function resend_rejection_emails($customer_id = null) {
     $controller = new OrderController();
     $sent = 0;
     foreach ($controller->getUnsentRejections($customer_id) as $order_id) {
-        $order = $controller->getOrderById($order_id);
-        $reason = trim((string)$order['review_note']);
-        if ($reason === '') {
-            $reason = 'Your prescription could not be accepted.';
-        }
-        if (send_rejection_email($order, [$reason])) {
+        if (send_order_explanation_email($controller->getOrderById($order_id))) {
             $controller->markEmailSent($order_id);
             $sent++;
         } else {

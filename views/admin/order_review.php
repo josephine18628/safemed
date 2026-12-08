@@ -69,7 +69,16 @@ require_once __DIR__ . '/../layout/header.php';
         <h2>How it was decided</h2>
         <p><?= $order['review_source'] === 'system' ? '🤖 Decided automatically' : ($order['review_source'] === 'pharmacist' ? '👩‍⚕️ Decided by a pharmacist' : '⏳ Waiting for a pharmacist') ?>
            <?= $order['review_note'] ? '<br>' . e($order['review_note']) : '' ?>
-           <?= $order['order_status'] === 'rejected' ? '<br>' . (!empty($order['email_sent']) ? '📧 Rejection email sent to the customer.' : '⚠️ Rejection email was not sent.') : '' ?></p>
+           <?= $order['order_status'] === 'rejected' ? '<br>' . (!empty($order['email_sent']) ? '📧 Rejection email sent to the customer.' : '⚠️ Rejection email was not sent yet.') : '' ?></p>
+        <?php if ($refusedItems = order_refused_items($order)): ?>
+            <p><strong>Left out of this order (not sold):</strong></p>
+            <ul>
+                <?php foreach ($refusedItems as $r): ?>
+                    <li><?= e($r['title']) ?> × <?= (int)$r['qty'] ?> — <?= e($r['reason']) ?></li>
+                <?php endforeach; ?>
+            </ul>
+            <p><?= !empty($order['email_sent']) ? '📧 Explanation emailed to the customer.' : '⚠️ Explanation email not sent yet (it is retried automatically).' ?></p>
+        <?php endif; ?>
         <?php if (is_array($scan)): ?>
             <table>
                 <tbody>

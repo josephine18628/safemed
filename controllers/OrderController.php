@@ -16,8 +16,12 @@ class OrderController {
         return $this->orderModel->systemDecide($order_id, $status, $note, $report);
     }
 
-    public function restoreCart($order_id) {
-        return $this->orderModel->restoreCart($order_id);
+    public function restoreCart($order_id, $refused = null) {
+        return $this->orderModel->restoreCart($order_id, $refused);
+    }
+
+    public function removeRefusedItems($order_id, $refused) {
+        return $this->orderModel->removeRefusedItems($order_id, $refused);
     }
 
     public function getUnsentRejections($customer_id = null) {
