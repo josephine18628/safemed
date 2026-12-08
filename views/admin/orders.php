@@ -32,9 +32,13 @@ require_once __DIR__ . '/../layout/header.php';
     <?php else: ?>
         <p class="error-message">❌ Last attempt failed (<?= e(date('j M, g:i a', strtotime($aiStatus['time']))) ?>): <?= e($aiStatus['message']) ?></p>
     <?php endif; ?>
-    <form action="../../actions/test_ai_action.php" method="POST">
+    <form action="../../actions/test_ai_action.php" method="POST" style="display:inline-block">
         <?= csrf_field() ?>
         <button type="submit" class="btn btn-small">Test the prescription check</button>
+    </form>
+    <form action="../../actions/test_email_action.php" method="POST" style="display:inline-block">
+        <?= csrf_field() ?>
+        <button type="submit" class="btn btn-small btn-outline">Send a test email</button>
     </form>
 </section>
 <?php if (BREVO_API_KEY === '' || MAIL_FROM_EMAIL === ''): ?>

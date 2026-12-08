@@ -42,6 +42,11 @@ if (strlen($symptoms) > 1000) {
 }
 $_SESSION['old_checkout'] = ['symptoms' => $symptoms];
 
+// Symptoms are required with prescription medicine: the prescription is checked against them
+if ($cart->cartHasPrescription($customer_id) && strlen($symptoms) < 10) {
+    checkout_error('Please describe your symptoms (at least a few words). We check your prescription against them.');
+}
+
 // 3. The customer must confirm that what they told us is true
 if (($_POST['confirm_truth'] ?? '') !== '1') {
     checkout_error('Please tick the box to confirm your information is true.');
@@ -84,17 +89,17 @@ if ($prescription === null) {
             $otherIds[] = (int)$item['p_id'];
         }
     }
-    $scan = scan_prescription($prescription['data'], $prescription['mime'], array_column($rxItems, 'product_title'), $prescription['doctor']);
+    $scan = scan_prescription($prescription['data'], $prescription['mime'], array_column($rxItems, 'product_title'), $prescription['doctor'], $symptoms);
 
     if ($scan['decision'] === 'unavailable') {
-        if (empty($otherIds)) {
-            // Only prescription medicines and the check cannot run: nothing to sell yet
-            error_log('Prescription check unavailable: ' . implode(' ', $scan['reasons']));
-            checkout_error('We could not check your prescription just now. Nothing has been charged and your cart is saved. Please press "Place order" again in a minute.');
-        }
-        $why = 'We could not check your prescription for it just now. It is still in your cart: place a separate order for it in a few minutes.';
+        // The automatic check could not run. Prescription medicine cannot be sold without it, so it
+        // is refused like any other reason, with an email; the rest of the cart can still be sold.
+        error_log('Prescription check unavailable: ' . implode(' ', $scan['reasons']));
+        $why = 'We could not verify your prescription automatically at the moment, and prescription medicine cannot be sold without that check. It is still in your cart: please try again later, or bring your prescription to the pharmacy.';
         $scan['refused'] = array_fill_keys(array_keys($rxItems), $why);
         $scan['approved'] = [];
+        $scan['reasons'] = [$why];
+        $scan['decision'] = 'reject';
     }
     foreach ($scan['refused'] as $i => $reason) {
         $refused[] = ['product_id' => (int)$rxItems[$i]['p_id'], 'title' => $rxItems[$i]['product_title'], 'qty' => (int)$rxItems[$i]['qty'], 'reason' => $reason];
@@ -132,17 +137,18 @@ if ($decision['status'] === 'rejected') {
     if ($emailed) {
         $controller->markEmailSent($order_id);
     }
-    $_SESSION['error'] = 'We cannot give you this medicine: ' . implode(' ', $scan['reasons'])
-        . ($emailed ? ' We have also sent this explanation to ' . $_SESSION['customer_email'] . '.' : '')
-        . ' Your cart has been kept so you can try again.';
+    $_SESSION['error'] = 'We cannot sell you this medicine. ' . implode(' ', $scan['reasons'])
+        . ($emailed ? ' We have emailed this explanation to ' . $_SESSION['customer_email'] . '.'
+                    : ' We are sending this explanation to ' . $_SESSION['customer_email'] . ' by email.')
+        . ' You have not been charged, and your cart has been kept.';
 } elseif (!empty($refused)) {
     $emailed = send_partial_refusal_email($order);
     if ($emailed) {
         $controller->markEmailSent($order_id);
     }
     $names = implode(', ', array_column($refused, 'title'));
-    $_SESSION['error'] = 'We cannot sell you ' . $names . ' (the reason is shown below'
-        . ($emailed ? ' and was emailed to ' . $_SESSION['customer_email'] : '') . '). '
+    $_SESSION['error'] = 'We cannot sell you ' . $names . '. The reason is shown below'
+        . ($emailed ? ' and has been emailed to ' . $_SESSION['customer_email'] : ' and is being emailed to ' . $_SESSION['customer_email']) . '. '
         . 'It has been left out of this order and kept in your cart. The rest of your order is approved: choose delivery or pickup below and pay.';
 } else {
     $_SESSION['success'] = $prescription === null
