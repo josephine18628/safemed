@@ -16,7 +16,7 @@ if ($order['order_status'] === 'pending_review') {
     $order = (new OrderController())->getCustomerOrder($orderId, (int)$_SESSION['customer_id']);
 }
 // A rejection whose email could not be sent earlier is emailed now
-if ($order['order_status'] === 'rejected' && empty($order['email_sent'])) {
+if (($order['order_status'] === 'rejected' || !empty($order['refused_items'])) && empty($order['email_sent'])) {
     resend_rejection_emails((int)$_SESSION['customer_id']);
     $order = (new OrderController())->getCustomerOrder($orderId, (int)$_SESSION['customer_id']);
 }
@@ -47,6 +47,17 @@ require_once __DIR__ . '/../layout/header.php';
         <?= $order['review_note'] ? 'Reason: ' . e($order['review_note']) : '' ?>
         <?= !empty($order['email_sent']) ? '<br>This explanation was also emailed to ' . e($order['customer_email']) . '.' : '<br>We are sending this explanation to ' . e($order['customer_email']) . '.' ?>
         <br>You were not charged. The items are in your cart, so you can <a href="../cart.php">check out again</a> with a clear photo of a signed prescription.</p>
+<?php elseif ($refusedItems = order_refused_items($order)): ?>
+    <div class="error-message"><strong>We cannot sell you these medicine(s), so they were left out of this order:</strong>
+        <ul>
+            <?php foreach ($refusedItems as $r): ?>
+                <li><strong><?= e($r['title']) ?></strong> × <?= (int)$r['qty'] ?> — <?= e($r['reason']) ?></li>
+            <?php endforeach; ?>
+        </ul>
+        You will not be charged for them, and they are still in <a href="../cart.php">your cart</a>.
+        <?= !empty($order['email_sent']) ? 'This explanation was also emailed to ' . e($order['customer_email']) . '.' : 'We are sending this explanation to ' . e($order['customer_email']) . '.' ?>
+        <br>The medicines below are approved: choose delivery or pickup and pay for them.
+    </div>
 <?php elseif ($order['review_note'] && $order['review_source'] === 'pharmacist'): ?>
     <p class="notice">Pharmacist note: <?= e($order['review_note']) ?></p>
 <?php elseif ($order['review_note']): ?>

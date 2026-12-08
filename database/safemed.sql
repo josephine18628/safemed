@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
   `review_source` varchar(20) DEFAULT NULL,
   `ai_report` text DEFAULT NULL,
   `email_sent` tinyint(1) NOT NULL DEFAULT 0,
+  `refused_items` text DEFAULT NULL,
   `fulfilment` varchar(10) DEFAULT NULL,
   `delivery_address` varchar(255) DEFAULT NULL,
   `delivery_phone` varchar(15) DEFAULT NULL,
