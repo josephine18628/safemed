@@ -89,10 +89,10 @@ require_once __DIR__ . '/layout/header.php';
         </div>
     <?php endif; ?>
 
-    <h2>Health information <?= $hasOtc ? '<span class="meta">(recommended)</span>' : '<span class="meta">(optional)</span>' ?></h2>
+    <h2>Health information <?= $needsPrescription ? '<span class="meta">(required)</span>' : ($hasOtc ? '<span class="meta">(recommended)</span>' : '<span class="meta">(optional)</span>') ?></h2>
     <div class="form-group">
-        <label for="symptoms">Describe your symptoms, who the medicine is for (age), allergies and other medicines you take</label>
-        <textarea id="symptoms" name="symptoms" rows="4" maxlength="1000" placeholder="e.g. Headache and mild fever for 2 days, adult, no allergies."><?= e($old['symptoms'] ?? '') ?></textarea>
+        <label for="symptoms">Describe your symptoms, who the medicine is for (age), allergies and other medicines you take<?= $needsPrescription ? ' (we check your prescription against this)' : '' ?></label>
+        <textarea id="symptoms" name="symptoms" rows="4" maxlength="1000" <?= $needsPrescription ? 'required minlength="10"' : '' ?> placeholder="e.g. Headache and mild fever for 2 days, adult, no allergies."><?= e($old['symptoms'] ?? '') ?></textarea>
     </div>
 
     <label class="checkbox-line">
