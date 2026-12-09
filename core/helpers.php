@@ -201,6 +201,9 @@ function send_email($toEmail, $toName, $subject, $textBody) {
     }
     $html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12312e">'
           . nl2br(htmlspecialchars($textBody, ENT_QUOTES, 'UTF-8')) . '</div>';
+    if (GOOGLE_SCRIPT_URL !== '' && GOOGLE_SCRIPT_SECRET !== '') {
+        return gmail_relay_send($toEmail, $subject, $textBody, $html);
+    }
     if (MAILJET_API_KEY !== '' && MAILJET_SECRET_KEY !== '') {
         // Mailjet Send API v3.1 (HTTPS, so it works on Render's free plan)
         $url = rtrim(env_value('MAILJET_API_URL', 'https://api.mailjet.com'), '/') . '/v3.1/send';
@@ -261,6 +264,56 @@ function send_email($toEmail, $toName, $subject, $textBody) {
         if ($status >= 400 && $status < 429) {
             break;      // wrong key or unverified sender: retrying will not help
         }
+        sleep(1);
+    }
+    email_status_save(false, $problem);
+    return false;
+}
+
+// Sends through the Gmail relay (Google Apps Script web app, see tools/gmail_relay.gs).
+// Google answers the POST with a redirect to the result, so redirects are followed.
+function gmail_relay_send($toEmail, $subject, $textBody, $html) {
+    $payload = json_encode(['secret' => GOOGLE_SCRIPT_SECRET, 'to' => $toEmail, 'subject' => $subject,
+                            'text' => $textBody, 'html' => $html, 'fromName' => MAIL_FROM_NAME]);
+    $problem = '';
+    for ($attempt = 1; $attempt <= 2; $attempt++) {
+        $ch = curl_init(GOOGLE_SCRIPT_URL);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_POST           => true,
+            CURLOPT_HTTPHEADER     => ['content-type: application/json'],
+            CURLOPT_POSTFIELDS     => $payload,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_POSTREDIR      => 0,          // after Google's 302, fetch the result with GET
+            CURLOPT_MAXREDIRS      => 5,
+            CURLOPT_TIMEOUT        => 30,
+        ]);
+        $raw = curl_exec($ch);
+        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
+        curl_close($ch);
+        $response = is_string($raw) ? json_decode($raw, true) : null;
+        if (is_array($response) && !empty($response['ok'])) {
+            email_status_save(true, 'Working (sent from your Gmail through the Google Apps Script relay, to ' . $toEmail . ', "' . $subject . '"'
+                . (isset($response['remaining_today']) ? '; ' . (int)$response['remaining_today'] . ' emails left today' : '') . ').');
+            return true;
+        }
+        if (is_array($response)) {
+            $problem = 'The Gmail relay refused the email: ' . ($response['error'] ?? 'unknown error');
+            if (stripos($problem, 'secret') !== false) {
+                $problem .= ' Make GOOGLE_SCRIPT_SECRET in Render exactly the same as SECRET in the script.';
+            }
+            break;
+        }
+        if ($status === 0) {
+            $problem = 'Could not reach the Gmail relay (' . ($curlError ?: 'network error') . ').';
+        } elseif (stripos((string)$raw, '<html') !== false) {
+            $problem = 'The Gmail relay answered with a Google web page instead of a result (HTTP ' . $status . '). '
+                . 'Check that GOOGLE_SCRIPT_URL is the Web app URL (ending in /exec) and that the deployment has "Who has access: Anyone".';
+        } else {
+            $problem = 'The Gmail relay gave an unexpected answer (HTTP ' . $status . ').';
+        }
+        error_log('Gmail relay failed (HTTP ' . $status . ', try ' . $attempt . '): ' . substr((string)$raw, 0, 300));
         sleep(1);
     }
     email_status_save(false, $problem);
@@ -775,7 +828,8 @@ function ai_status_read() {
 
 // True when Brevo is set up, so the site only promises an email it can actually send
 function email_is_configured() {
-    return MAIL_FROM_EMAIL !== '' && (BREVO_API_KEY !== '' || (MAILJET_API_KEY !== '' && MAILJET_SECRET_KEY !== ''));
+    return (GOOGLE_SCRIPT_URL !== '' && GOOGLE_SCRIPT_SECRET !== '')
+        || (MAIL_FROM_EMAIL !== '' && (BREVO_API_KEY !== '' || (MAILJET_API_KEY !== '' && MAILJET_SECRET_KEY !== '')));
 }
 
 // A prescription that was checked after the order was placed passed: tell the customer to pay

@@ -117,6 +117,7 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 | `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to register admin accounts) |
 | `GEMINI_API_KEY` | free key from aistudio.google.com/api-keys, used to read prescription photos and check signature, directions and symptoms. **Required** for prescription medicines (the admin Orders page shows whether it works) |
 | `ANTHROPIC_API_KEY` | *(optional)* Claude key from console.anthropic.com; if set it is tried first and Gemini takes over when it fails |
+| `GOOGLE_SCRIPT_URL` / `GOOGLE_SCRIPT_SECRET` | **recommended for customer emails**: the free Gmail relay in `tools/gmail_relay.gs` (setup steps are at the top of that file). Emails are sent from your own Gmail, so Gmail delivers them; Render's free plan blocks normal SMTP email |
 | `MAILJET_API_KEY` / `MAILJET_SECRET_KEY` | free Mailjet keys (Account settings → API keys), used to email customers why a medicine was refused, and approvals |
 | `BREVO_API_KEY` | *(optional)* Brevo key, used instead of Mailjet if the Mailjet keys are not set |
 | `MAIL_FROM_EMAIL` | the sender address: the email you signed up to Mailjet with (or a sender verified in Brevo) |

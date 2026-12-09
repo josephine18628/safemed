@@ -58,6 +58,10 @@ if (!defined('DB_HOST')) {
     // Emails to customers (Brevo email API over HTTPS; Render's free plan blocks SMTP ports)
     define('BREVO_API_KEY', env_value('BREVO_API_KEY'));
     // Mailjet: a free alternative to Brevo (200 emails a day, no card). Use either one.
+    // Gmail relay (tools/gmail_relay.gs deployed as a Google Apps Script web app): emails are
+    // sent from your own Gmail account, so Gmail trusts them. Preferred over Mailjet/Brevo.
+    define('GOOGLE_SCRIPT_URL', env_value('GOOGLE_SCRIPT_URL'));
+    define('GOOGLE_SCRIPT_SECRET', env_value('GOOGLE_SCRIPT_SECRET'));
     define('MAILJET_API_KEY', env_value('MAILJET_API_KEY'));
     define('MAILJET_SECRET_KEY', env_value('MAILJET_SECRET_KEY'));
     define('MAIL_FROM_EMAIL', env_value('MAIL_FROM_EMAIL'));

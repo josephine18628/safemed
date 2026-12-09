@@ -47,7 +47,7 @@ require_once __DIR__ . '/../layout/header.php';
 </section>
 <?php $emailStatus = email_status_read(); ?>
 <?php if (!email_is_configured()): ?>
-    <p class="error-message"><strong>Customer emails are switched off.</strong> Add MAILJET_API_KEY, MAILJET_SECRET_KEY and MAIL_FROM_EMAIL (free Mailjet account) in Render → Environment, then redeploy. Emails that could not be sent are sent automatically once this is set.</p>
+    <p class="error-message"><strong>Customer emails are switched off.</strong> Set up the free Gmail relay (tools/gmail_relay.gs, see README) and add GOOGLE_SCRIPT_URL and GOOGLE_SCRIPT_SECRET in Render → Environment, then redeploy. Emails that could not be sent are sent automatically once this is set.</p>
 <?php elseif ($emailStatus !== null && !$emailStatus['ok']): ?>
     <p class="error-message">❌ Last email failed (<?= e(date('j M, g:i a', strtotime($emailStatus['time']))) ?>): <?= e($emailStatus['message']) ?></p>
 <?php elseif ($emailStatus !== null): ?>
