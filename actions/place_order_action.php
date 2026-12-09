@@ -92,14 +92,37 @@ if ($prescription === null) {
     $scan = scan_prescription($prescription['data'], $prescription['mime'], array_column($rxItems, 'product_title'), $prescription['doctor'], $symptoms);
 
     if ($scan['decision'] === 'unavailable') {
-        // The automatic check could not run. Prescription medicine cannot be sold without it, so it
-        // is refused like any other reason, with an email; the rest of the cart can still be sold.
-        error_log('Prescription check unavailable: ' . implode(' ', $scan['reasons']));
-        $why = 'We could not verify your prescription automatically at the moment, and prescription medicine cannot be sold without that check. It is still in your cart: please try again later, or bring your prescription to the pharmacy.';
-        $scan['refused'] = array_fill_keys(array_keys($rxItems), $why);
-        $scan['approved'] = [];
-        $scan['reasons'] = [$why];
-        $scan['decision'] = 'reject';
+        // The check could not finish right now (AI service busy or not reachable). It is NOT
+        // a refusal: the prescription medicines go into their own order, "Checking your
+        // prescription", which the site keeps re-checking automatically (see
+        // recheck_due_pending_orders). The customer is emailed the result when it is done.
+        // Everything else in the cart is approved now, in a separate order, and can be paid for.
+        error_log('Prescription check could not finish yet (will retry): ' . implode(' ', $scan['reasons']));
+        $controller = new OrderController();
+        $paidNowId = null;
+        if (!empty($otherIds)) {
+            $paidNowId = $controller->placeOrder($customer_id, $symptoms, null, [
+                'status' => 'approved', 'note' => 'Approved automatically: multivitamins / over-the-counter medicines within the safety limit.',
+                'source' => 'system', 'report' => null, 'product_ids' => $otherIds]);
+        }
+        $pendingId = $controller->placeOrder($customer_id, $symptoms, $prescription, [
+            'status' => 'pending_review', 'note' => null, 'source' => null, 'report' => null,
+            'product_ids' => array_map('intval', array_column($rxItems, 'p_id'))]);
+        if (!$pendingId) {
+            checkout_error('Your order could not be placed. Please try again.');
+        }
+        unset($_SESSION['old_checkout']);
+        $emailNote = email_is_configured() ? ' We will email the result to ' . $_SESSION['customer_email'] . '.' : '';
+        $names = implode(', ', array_column($rxItems, 'product_title'));
+        if ($paidNowId) {
+            $_SESSION['success'] = 'Your multivitamins / over-the-counter medicines are approved: choose delivery or pickup below and pay. '
+                . 'Your prescription for ' . $names . ' is being checked automatically in order #' . (int)$controller->getOrderById($pendingId)['invoice_no']
+                . ' (see My account).' . $emailNote;
+            redirect('../views/account/order_details.php?order_id=' . (int)$paidNowId);
+        }
+        $_SESSION['success'] = 'Thank you. Your prescription has been received and is being checked automatically. '
+            . 'This usually takes a few minutes; this page shows the result as soon as it is ready.' . $emailNote;
+        redirect('../views/account/order_details.php?order_id=' . (int)$pendingId);
     }
     foreach ($scan['refused'] as $i => $reason) {
         $refused[] = ['product_id' => (int)$rxItems[$i]['p_id'], 'title' => $rxItems[$i]['product_title'], 'qty' => (int)$rxItems[$i]['qty'], 'reason' => $reason];
@@ -138,8 +161,7 @@ if ($decision['status'] === 'rejected') {
         $controller->markEmailSent($order_id);
     }
     $_SESSION['error'] = 'We cannot sell you this medicine. ' . implode(' ', $scan['reasons'])
-        . ($emailed ? ' We have emailed this explanation to ' . $_SESSION['customer_email'] . '.'
-                    : ' We are sending this explanation to ' . $_SESSION['customer_email'] . ' by email.')
+        . ($emailed ? ' We have emailed this explanation to ' . $_SESSION['customer_email'] . '.' : '')
         . ' You have not been charged, and your cart has been kept.';
 } elseif (!empty($refused)) {
     $emailed = send_partial_refusal_email($order);
@@ -148,7 +170,7 @@ if ($decision['status'] === 'rejected') {
     }
     $names = implode(', ', array_column($refused, 'title'));
     $_SESSION['error'] = 'We cannot sell you ' . $names . '. The reason is shown below'
-        . ($emailed ? ' and has been emailed to ' . $_SESSION['customer_email'] : ' and is being emailed to ' . $_SESSION['customer_email']) . '. '
+        . ($emailed ? ' and has been emailed to ' . $_SESSION['customer_email'] : '') . '. '
         . 'It has been left out of this order and kept in your cart. The rest of your order is approved: choose delivery or pickup below and pay.';
 } else {
     $_SESSION['success'] = $prescription === null

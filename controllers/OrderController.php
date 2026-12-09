@@ -28,6 +28,10 @@ class OrderController {
         return $this->orderModel->getUnsentRejections($customer_id === null ? null : (int)$customer_id);
     }
 
+    public function getPendingOrderIds($limit) {
+        return $this->orderModel->getPendingOrderIds($limit);
+    }
+
     public function markEmailSent($order_id) {
         return $this->orderModel->markEmailSent($order_id);
     }

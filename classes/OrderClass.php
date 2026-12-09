@@ -304,6 +304,13 @@ class OrderClass extends Database {
         return $ids;
     }
 
+    // Orders still waiting for the automatic prescription check, oldest first
+    public function getPendingOrderIds($limit) {
+        $limit = max(1, (int)$limit);
+        $result = $this->conn->query("SELECT order_id FROM orders WHERE order_status = 'pending_review' ORDER BY order_id LIMIT " . $limit);
+        return array_map('intval', array_column($result->fetch_all(MYSQLI_ASSOC), 'order_id'));
+    }
+
     public function markEmailSent($order_id) {
         $stmt = $this->conn->prepare('UPDATE orders SET email_sent = 1 WHERE order_id = ?');
         $stmt->bind_param('i', $order_id);

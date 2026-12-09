@@ -1,6 +1,14 @@
 <?php
 require_once __DIR__ . '/../../controllers/CartController.php';
 require_once __DIR__ . '/../../controllers/OrderController.php';
+require_once __DIR__ . '/../../core/helpers.php';
+
+// Finish any prescription check that could not complete earlier (at most once a minute)
+try {
+    recheck_due_pending_orders();
+} catch (Throwable $e) {
+    error_log('Background prescription re-check failed: ' . $e->getMessage());
+}
 
 // Keeps what the visitor typed in the search box after they search.
 $headerQuery = filter_input(INPUT_GET, 'user_query', FILTER_UNSAFE_RAW);

@@ -23,8 +23,12 @@ require_once __DIR__ . '/../layout/header.php';
 <?php $aiStatus = ai_status_read(); ?>
 <section class="checkout-box">
     <h2>Automatic prescription check</h2>
-    <?php if (ANTHROPIC_API_KEY === ''): ?>
-        <p class="error-message"><strong>Switched off:</strong> add ANTHROPIC_API_KEY in Render → Environment, then redeploy. Until then, customers cannot order prescription-only medicines.</p>
+    <?php $waiting = count((new OrderController())->getPendingOrderIds(500)); ?>
+    <?php if ($waiting > 0): ?>
+        <p class="notice">⏳ <?= $waiting ?> order(s) are waiting for the automatic check. They are re-checked automatically about once a minute while the site is in use; if this number does not go down, the message below says why.</p>
+    <?php endif; ?>
+    <?php if (!ai_is_configured()): ?>
+        <p class="error-message"><strong>Switched off:</strong> add GEMINI_API_KEY (Google AI Studio) or ANTHROPIC_API_KEY in Render → Environment, then redeploy. Until then, prescription orders wait in "Checking your prescription".</p>
     <?php elseif ($aiStatus === null): ?>
         <p>Not used yet. Press the button to test it.</p>
     <?php elseif ($aiStatus['ok']): ?>
@@ -41,8 +45,13 @@ require_once __DIR__ . '/../layout/header.php';
         <button type="submit" class="btn btn-small btn-outline">Send a test email</button>
     </form>
 </section>
-<?php if (BREVO_API_KEY === '' || MAIL_FROM_EMAIL === ''): ?>
-    <p class="error-message"><strong>Rejection emails are switched off.</strong> Add BREVO_API_KEY and MAIL_FROM_EMAIL (a sender verified in Brevo) in Render → Environment, then redeploy. Rejections are emailed automatically as soon as this is set.</p>
+<?php $emailStatus = email_status_read(); ?>
+<?php if (!email_is_configured()): ?>
+    <p class="error-message"><strong>Customer emails are switched off.</strong> Add MAILJET_API_KEY, MAILJET_SECRET_KEY and MAIL_FROM_EMAIL (free Mailjet account) in Render → Environment, then redeploy. Emails that could not be sent are sent automatically once this is set.</p>
+<?php elseif ($emailStatus !== null && !$emailStatus['ok']): ?>
+    <p class="error-message">❌ Last email failed (<?= e(date('j M, g:i a', strtotime($emailStatus['time']))) ?>): <?= e($emailStatus['message']) ?></p>
+<?php elseif ($emailStatus !== null): ?>
+    <p class="success-message">✅ Emails: <?= e($emailStatus['message']) ?></p>
 <?php endif; ?>
 
 <nav class="tabs">

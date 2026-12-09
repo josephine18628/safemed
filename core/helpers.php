@@ -110,7 +110,7 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName, $symp
         ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $small['mime'], 'data' => base64_encode($small['data'])]],
         ['type' => 'text', 'text' => $instructions],
     ];
-    $result = claude_request($content, 800);
+    $result = claude_request($content, 2000);
     $report = null;
     if ($result['ok']) {
         // Pull the JSON object out of the reply
@@ -194,43 +194,103 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName, $symp
    ============================================================ */
 // Returns true if Brevo accepted the email. Never stops the page if email fails.
 function send_email($toEmail, $toName, $subject, $textBody) {
-    if (BREVO_API_KEY === '' || MAIL_FROM_EMAIL === '') {
-        error_log('Email not sent (BREVO_API_KEY or MAIL_FROM_EMAIL missing): ' . $subject . ' -> ' . $toEmail);
+    if (!email_is_configured()) {
+        error_log('Email not sent (no email service set up: add MAILJET_API_KEY + MAILJET_SECRET_KEY or BREVO_API_KEY, and MAIL_FROM_EMAIL): ' . $subject . ' -> ' . $toEmail);
+        email_status_save(false, 'No email service is set up.');
         return false;
     }
     $html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#12312e">'
           . nl2br(htmlspecialchars($textBody, ENT_QUOTES, 'UTF-8')) . '</div>';
-    $payload = json_encode([
-        'sender'      => ['name' => MAIL_FROM_NAME, 'email' => MAIL_FROM_EMAIL],
-        'to'          => [['email' => $toEmail, 'name' => $toName]],
-        'subject'     => $subject,
-        'textContent' => $textBody,
-        'htmlContent' => $html,
-    ]);
-    // Up to 2 tries: Brevo is occasionally busy (HTTP 429 / 5xx / timeout)
+    if (MAILJET_API_KEY !== '' && MAILJET_SECRET_KEY !== '') {
+        // Mailjet Send API v3.1 (HTTPS, so it works on Render's free plan)
+        $url = rtrim(env_value('MAILJET_API_URL', 'https://api.mailjet.com'), '/') . '/v3.1/send';
+        $headers = ['content-type: application/json'];
+        $auth = MAILJET_API_KEY . ':' . MAILJET_SECRET_KEY;
+        $payload = json_encode(['Messages' => [[
+            'From'     => ['Email' => MAIL_FROM_EMAIL, 'Name' => MAIL_FROM_NAME],
+            'To'       => [['Email' => $toEmail, 'Name' => $toName]],
+            'Subject'  => $subject,
+            'TextPart' => $textBody,
+            'HTMLPart' => $html,
+        ]]]);
+        $service = 'Mailjet';
+    } else {
+        // Brevo transactional email API
+        $url = rtrim(env_value('BREVO_API_URL', 'https://api.brevo.com'), '/') . '/v3/smtp/email';
+        $headers = ['api-key: ' . BREVO_API_KEY, 'accept: application/json', 'content-type: application/json'];
+        $auth = null;
+        $payload = json_encode([
+            'sender'      => ['name' => MAIL_FROM_NAME, 'email' => MAIL_FROM_EMAIL],
+            'to'          => [['email' => $toEmail, 'name' => $toName]],
+            'subject'     => $subject,
+            'textContent' => $textBody,
+            'htmlContent' => $html,
+        ]);
+        $service = 'Brevo';
+    }
+    $problem = '';
+    // Up to 2 tries: the email service is occasionally busy (HTTP 429 / 5xx / timeout)
     for ($attempt = 1; $attempt <= 2; $attempt++) {
-        // BREVO_API_URL is only for testing with a fake API; normally it is not set
-        $ch = curl_init(rtrim(env_value('BREVO_API_URL', 'https://api.brevo.com'), '/') . '/v3/smtp/email');
-        curl_setopt_array($ch, [
+        $ch = curl_init($url);
+        $options = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_POST           => true,
-            CURLOPT_HTTPHEADER     => ['api-key: ' . BREVO_API_KEY, 'accept: application/json', 'content-type: application/json'],
+            CURLOPT_HTTPHEADER     => $headers,
             CURLOPT_POSTFIELDS     => $payload,
             CURLOPT_TIMEOUT        => 20,
-        ]);
+        ];
+        if ($auth !== null) {
+            $options[CURLOPT_USERPWD] = $auth;
+        }
+        curl_setopt_array($ch, $options);
         $raw = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlError = curl_error($ch);
         curl_close($ch);
-        if ($status >= 200 && $status < 300) {
+        $response = is_string($raw) ? json_decode($raw, true) : null;
+        // Mailjet answers 200 per message with Status "success" or "error"
+        $mailjetFailed = $service === 'Mailjet' && ($response['Messages'][0]['Status'] ?? 'success') !== 'success';
+        if ($status >= 200 && $status < 300 && !$mailjetFailed) {
+            email_status_save(true, 'Working (' . $service . ', sending as ' . MAIL_FROM_EMAIL . ').');
             return true;
         }
-        error_log('Brevo email failed (HTTP ' . $status . ', try ' . $attempt . '): ' . substr((string)$raw, 0, 300));
+        $detail = (string)($response['message'] ?? $response['ErrorMessage'] ?? ($response['Messages'][0]['Errors'][0]['ErrorMessage'] ?? ''));
+        $problem = explain_email_error($service, $status, $detail, $curlError);
+        error_log($service . ' email failed (HTTP ' . $status . ', try ' . $attempt . '): ' . substr((string)$raw, 0, 300));
         if ($status >= 400 && $status < 429) {
             break;      // wrong key or unverified sender: retrying will not help
         }
         sleep(1);
     }
+    email_status_save(false, $problem);
     return false;
+}
+
+// Turns an email-service failure into something the admin can fix
+function explain_email_error($service, $status, $detail, $curlError) {
+    if ($status === 0) {
+        return 'Could not reach ' . $service . ' (' . ($curlError ?: 'network error') . ').';
+    }
+    if ($status === 401) {
+        return $service === 'Mailjet'
+            ? 'The Mailjet API key or secret key is wrong. Copy both again from Mailjet → Account settings → API keys.'
+            : 'The BREVO_API_KEY is wrong. Create a new key in Brevo → SMTP & API → API keys.';
+    }
+    if (stripos($detail, 'sender') !== false || stripos($detail, 'from') !== false || $status === 403) {
+        return MAIL_FROM_EMAIL . ' is not a verified sender in ' . $service . ' (' . $detail . '). Verify it in ' . $service . ' (Senders), or set MAIL_FROM_EMAIL to the address you signed up with.';
+    }
+    return $service . ' refused the email (HTTP ' . $status . ($detail !== '' ? ': ' . $detail : '') . ').';
+}
+
+// Remembers the last email result, for the admin Orders page
+function email_status_save($ok, $message) {
+    @file_put_contents(__DIR__ . '/../error/email_status.json', json_encode(['ok' => $ok, 'message' => $message, 'time' => date('Y-m-d H:i:s')]));
+}
+
+function email_status_read() {
+    $raw = @file_get_contents(__DIR__ . '/../error/email_status.json');
+    $data = $raw ? json_decode($raw, true) : null;
+    return is_array($data) ? $data : null;
 }
 
 function send_rejection_email($order, $reasons) {
@@ -324,7 +384,8 @@ function recheck_pending_order($order_id) {
         return 'pending_review';
     }
     if ($scan['decision'] === 'approve') {
-        $controller->systemDecide($order_id, 'approved', 'Prescription checked automatically: signed and lists the prescribed medicines.', $scan['report']);
+        $controller->systemDecide($order_id, 'approved', 'Prescription checked automatically: signed, directions correct and fits the symptoms.', $scan['report']);
+        send_approval_email($controller->getOrderById($order_id));
         return 'approved';
     }
     // Medicines that passed + every non-prescription medicine stay; the rest are taken out
@@ -405,15 +466,45 @@ function shrink_image_for_ai($data, $mime) {
     return ['data' => $jpeg, 'mime' => 'image/jpeg'];
 }
 
-// Sends one message to Claude. Retries when the service is busy, and tries other model
-// names if the configured one is not available on this account.
+// True when at least one AI engine has a key
+function ai_is_configured() {
+    return ANTHROPIC_API_KEY !== '' || GEMINI_API_KEY !== '';
+}
+
+// Sends one message (an image and/or text) to the AI that reads prescriptions.
+// Uses Claude if ANTHROPIC_API_KEY is set, Gemini if GEMINI_API_KEY is set; with both,
+// Claude goes first and Gemini takes over if Claude fails (e.g. no credit).
 // Returns ['ok' => bool, 'text' => reply text, 'error' => plain-English problem or ''].
 function claude_request($content, $maxTokens) {
-    if (ANTHROPIC_API_KEY === '') {
-        $error = 'ANTHROPIC_API_KEY is not set in Render → Environment.';
+    $engines = [];
+    if (ANTHROPIC_API_KEY !== '') {
+        $engines[] = 'anthropic_request';
+    }
+    if (GEMINI_API_KEY !== '') {
+        $engines[] = 'gemini_request';
+    }
+    if (empty($engines)) {
+        $error = 'No AI key is set. Add GEMINI_API_KEY (Google AI Studio) or ANTHROPIC_API_KEY in Render → Environment.';
         ai_status_save(false, $error);
         return ['ok' => false, 'text' => '', 'error' => $error];
     }
+    $errors = [];
+    foreach ($engines as $engine) {
+        $result = $engine($content, $maxTokens);
+        if ($result['ok']) {
+            ai_status_save(true, 'Working (' . $result['label'] . ').');
+            return $result;
+        }
+        $errors[] = $result['label'] . ': ' . $result['error'];
+    }
+    $error = implode(' | ', $errors);
+    ai_status_save(false, $error);
+    return ['ok' => false, 'text' => '', 'error' => $error];
+}
+
+// Claude (Anthropic). Retries when the service is busy, and tries other model names if the
+// configured one is not available on this account.
+function anthropic_request($content, $maxTokens) {
     $models = array_values(array_unique([PRESCRIPTION_AI_MODEL, 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5']));
     $url = rtrim(env_value('ANTHROPIC_API_URL', 'https://api.anthropic.com'), '/') . '/v1/messages';
     $error = '';
@@ -444,8 +535,7 @@ function claude_request($content, $maxTokens) {
                         $text .= $block['text'];
                     }
                 }
-                ai_status_save(true, 'Working (model ' . $model . ').');
-                return ['ok' => true, 'text' => $text, 'error' => ''];
+                return ['ok' => true, 'text' => $text, 'error' => '', 'label' => 'Claude, model ' . $model];
             }
 
             $apiMessage = (string)($response['error']['message'] ?? '');
@@ -461,8 +551,134 @@ function claude_request($content, $maxTokens) {
             // 0 (network), 429 (too many requests), 5xx / 529 (busy): try again
         }
     }
-    ai_status_save(false, $error);
-    return ['ok' => false, 'text' => '', 'error' => $error];
+    return ['ok' => false, 'text' => '', 'error' => $error, 'label' => 'Claude'];
+}
+
+// Gemini (Google AI Studio key). The same message, in Gemini's format.
+function gemini_request($content, $maxTokens) {
+    $parts = [];
+    foreach ($content as $block) {
+        if ($block['type'] === 'image') {
+            $parts[] = ['inline_data' => ['mime_type' => $block['source']['media_type'], 'data' => $block['source']['data']]];
+        } else {
+            $parts[] = ['text' => $block['text']];
+        }
+    }
+    $body = json_encode([
+        'contents'         => [['role' => 'user', 'parts' => $parts]],
+        // Newer Gemini models "think" before answering and that uses output tokens too
+        'generationConfig' => ['maxOutputTokens' => max(8192, $maxTokens)],
+    ]);
+    $base = rtrim(env_value('GEMINI_API_URL', 'https://generativelanguage.googleapis.com'), '/') . '/v1beta/models/';
+    $error = 'No Gemini model could be used.';
+    foreach (gemini_model_candidates() as $model) {
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            if ($attempt > 1) {
+                sleep($attempt);                 // wait 2 s, then 3 s
+            }
+            $ch = curl_init($base . rawurlencode($model) . ':generateContent');
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST           => true,
+                CURLOPT_HTTPHEADER     => ['x-goog-api-key: ' . GEMINI_API_KEY, 'content-type: application/json'],
+                CURLOPT_POSTFIELDS     => $body,
+                CURLOPT_CONNECTTIMEOUT => 15,
+                CURLOPT_TIMEOUT        => 90,
+            ]);
+            $raw = curl_exec($ch);
+            $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlError = curl_error($ch);
+            curl_close($ch);
+            $response = is_string($raw) ? json_decode($raw, true) : null;
+
+            if ($status === 200 && is_array($response)) {
+                $text = '';
+                foreach (($response['candidates'][0]['content']['parts'] ?? []) as $part) {
+                    if (isset($part['text']) && empty($part['thought'])) {
+                        $text .= $part['text'];
+                    }
+                }
+                if ($text !== '') {
+                    return ['ok' => true, 'text' => $text, 'error' => '', 'label' => 'Gemini, model ' . $model];
+                }
+                $why = $response['promptFeedback']['blockReason'] ?? ($response['candidates'][0]['finishReason'] ?? 'empty answer');
+                $error = 'Gemini returned no answer (' . $why . ').';
+                error_log('Gemini empty answer (model ' . $model . '): ' . substr((string)$raw, 0, 300));
+                continue 2;                      // try the next model
+            }
+
+            $apiMessage = (string)($response['error']['message'] ?? '');
+            error_log('Gemini API failed (model ' . $model . ', HTTP ' . $status . ', try ' . $attempt . '): ' . ($apiMessage !== '' ? $apiMessage : ($curlError ?: substr((string)$raw, 0, 300))));
+            if ($status === 0) {
+                $error = 'Could not reach generativelanguage.googleapis.com (' . ($curlError ?: 'network error') . ').';
+                continue;
+            }
+            if ($status === 404) {
+                $error = 'Gemini model ' . $model . ' is not available (' . $apiMessage . ').';
+                continue 2;
+            }
+            if ($status === 400 && stripos($apiMessage, 'api key') !== false) {
+                return ['ok' => false, 'text' => '', 'label' => 'Gemini', 'error' => 'The GEMINI_API_KEY is not valid. Copy the key again from aistudio.google.com/api-keys into Render → Environment (no spaces).'];
+            }
+            if ($status === 403) {
+                return ['ok' => false, 'text' => '', 'label' => 'Gemini', 'error' => 'This Gemini key is not allowed to use the Gemini API (' . $apiMessage . '). In AI Studio, check the key belongs to a project with the Gemini API enabled.'];
+            }
+            if ($status === 429) {
+                $error = 'The Gemini free-tier limit was reached for now (' . $apiMessage . '). It resets after a short while; adding billing in AI Studio raises the limit.';
+                continue;
+            }
+            if ($status >= 500) {
+                $error = 'Gemini is busy or down (HTTP ' . $status . ').';
+                continue;
+            }
+            $error = 'Gemini refused the request (HTTP ' . $status . ($apiMessage !== '' ? ': ' . $apiMessage : '') . ').';
+            if ($status === 400 && stripos($apiMessage, 'model') !== false) {
+                continue 2;
+            }
+            break 2;
+        }
+    }
+    return ['ok' => false, 'text' => '', 'error' => $error, 'label' => 'Gemini'];
+}
+
+// Which Gemini models to try, best first: GEMINI_MODEL if set, then the newest "flash"
+// models this key can use (asked from Google once a day), then a few known names.
+function gemini_model_candidates() {
+    $cache = __DIR__ . '/../error/gemini_models.json';
+    $found = null;
+    if (file_exists($cache) && time() - filemtime($cache) < 86400) {
+        $found = json_decode((string)file_get_contents($cache), true);
+    }
+    if (!is_array($found)) {
+        $found = [];
+        $ch = curl_init(rtrim(env_value('GEMINI_API_URL', 'https://generativelanguage.googleapis.com'), '/') . '/v1beta/models?pageSize=1000');
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . GEMINI_API_KEY], CURLOPT_TIMEOUT => 20]);
+        $raw = curl_exec($ch);
+        $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        $list = ($status === 200 && is_string($raw)) ? json_decode($raw, true) : null;
+        foreach (($list['models'] ?? []) as $m) {
+            $name = preg_replace('#^models/#', '', (string)($m['name'] ?? ''));
+            if (in_array('generateContent', $m['supportedGenerationMethods'] ?? [], true)
+                && strpos($name, 'flash') !== false
+                && !preg_match('/lite|live|tts|image|audio|embed|translate|exp|thinking/', $name)) {
+                $found[] = $name;
+            }
+        }
+        // newest version number first (e.g. 3.8 before 3.5 before 2.5); stable before preview
+        usort($found, function ($a, $b) {
+            preg_match('/(\d+(?:\.\d+)?)/', $a, $ma);
+            preg_match('/(\d+(?:\.\d+)?)/', $b, $mb);
+            $diff = (float)($mb[1] ?? 0) <=> (float)($ma[1] ?? 0);
+            return $diff !== 0 ? $diff : (strpos($a, 'preview') !== false) <=> (strpos($b, 'preview') !== false);
+        });
+        $found = array_slice($found, 0, 3);
+        if (!empty($found)) {
+            @file_put_contents($cache, json_encode($found));
+        }
+    }
+    $names = array_merge(GEMINI_MODEL !== '' ? [GEMINI_MODEL] : [], $found, ['gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash']);
+    return array_values(array_unique($names));
 }
 
 // Turns an API failure into a sentence the pharmacy admin can act on
@@ -500,5 +716,41 @@ function ai_status_read() {
     $raw = @file_get_contents(__DIR__ . '/../error/ai_status.json');
     $data = $raw ? json_decode($raw, true) : null;
     return is_array($data) ? $data : null;
+}
+
+// True when Brevo is set up, so the site only promises an email it can actually send
+function email_is_configured() {
+    return MAIL_FROM_EMAIL !== '' && (BREVO_API_KEY !== '' || (MAILJET_API_KEY !== '' && MAILJET_SECRET_KEY !== ''));
+}
+
+// A prescription that was checked after the order was placed passed: tell the customer to pay
+function send_approval_email($order) {
+    $items = [];
+    foreach ($order['items'] as $item) {
+        $items[] = '- ' . $item['product_title'] . ' x ' . (int)$item['qty'];
+    }
+    $body = 'Dear ' . $order['customer_name'] . ",\n\n"
+          . 'Good news: your prescription for order #' . (int)$order['invoice_no'] . " has been verified and your order is approved:\n"
+          . implode("\n", $items) . "\n\n"
+          . "To receive your medicines, log in to SafeMed, open My account > My orders, choose delivery or pickup and pay.\n\n"
+          . "SafeMed Pharmacy, Accra";
+    return send_email($order['customer_email'], $order['customer_name'], 'SafeMed: order #' . (int)$order['invoice_no'] . ' approved, ready to pay', $body);
+}
+
+/* Keeps "Checking your prescription" orders moving without anyone pressing anything.
+   Called from the page header on any visit to the site; runs at most once a minute and
+   handles up to 2 waiting orders, oldest first. */
+function recheck_due_pending_orders() {
+    $stamp = __DIR__ . '/../error/last_recheck.txt';
+    if (!ai_is_configured() || (file_exists($stamp) && time() - filemtime($stamp) < 60)) {
+        return;
+    }
+    @touch($stamp);
+    require_once __DIR__ . '/../controllers/OrderController.php';
+    foreach ((new OrderController())->getPendingOrderIds(2) as $order_id) {
+        if (recheck_pending_order($order_id) === 'pending_review') {
+            break;  // the AI service is still not answering: try again on a later visit
+        }
+    }
 }
 
