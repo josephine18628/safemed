@@ -50,9 +50,16 @@ if (!defined('DB_HOST')) {
     // orders fall back to a pharmacist check instead of being decided automatically.
     define('ANTHROPIC_API_KEY', env_value('ANTHROPIC_API_KEY'));
     define('PRESCRIPTION_AI_MODEL', env_value('PRESCRIPTION_AI_MODEL', 'claude-sonnet-5-5'));
+    // Google AI Studio (Gemini) key: another engine for the prescription check.
+    // Set GEMINI_API_KEY in Render → Environment (never in this file). GEMINI_MODEL is optional.
+    define('GEMINI_API_KEY', env_value('GEMINI_API_KEY'));
+    define('GEMINI_MODEL', env_value('GEMINI_MODEL'));
 
     // Emails to customers (Brevo email API over HTTPS; Render's free plan blocks SMTP ports)
     define('BREVO_API_KEY', env_value('BREVO_API_KEY'));
+    // Mailjet: a free alternative to Brevo (200 emails a day, no card). Use either one.
+    define('MAILJET_API_KEY', env_value('MAILJET_API_KEY'));
+    define('MAILJET_SECRET_KEY', env_value('MAILJET_SECRET_KEY'));
     define('MAIL_FROM_EMAIL', env_value('MAIL_FROM_EMAIL'));
     define('MAIL_FROM_NAME', env_value('MAIL_FROM_NAME', 'SafeMed Pharmacy'));
 

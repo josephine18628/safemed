@@ -115,9 +115,11 @@ The TiDB host, username, port (4000), database name (`safemed`) and SSL setting 
 |---|---|
 | `DB_PASS` | the TiDB password (**required**, the only database setting not in the code) |
 | `ADMIN_ID` | the secret Admin ID, e.g. `SAFEMED-ADM-K9FI-WE5Y` (**required** to register admin accounts) |
-| `ANTHROPIC_API_KEY` | key from console.anthropic.com, used to scan prescriptions. **Required**: without it, customers cannot order prescription-only medicines (the admin Orders page shows a warning) |
-| `BREVO_API_KEY` | key from Brevo (SMTP & API → API Keys), used to send rejection emails |
-| `MAIL_FROM_EMAIL` | the sender email you verified in Brevo (Senders) |
+| `GEMINI_API_KEY` | free key from aistudio.google.com/api-keys, used to read prescription photos and check signature, directions and symptoms. **Required** for prescription medicines (the admin Orders page shows whether it works) |
+| `ANTHROPIC_API_KEY` | *(optional)* Claude key from console.anthropic.com; if set it is tried first and Gemini takes over when it fails |
+| `MAILJET_API_KEY` / `MAILJET_SECRET_KEY` | free Mailjet keys (Account settings → API keys), used to email customers why a medicine was refused, and approvals |
+| `BREVO_API_KEY` | *(optional)* Brevo key, used instead of Mailjet if the Mailjet keys are not set |
+| `MAIL_FROM_EMAIL` | the sender address: the email you signed up to Mailjet with (or a sender verified in Brevo) |
 | `MAIL_FROM_NAME` | *(optional)* `SafeMed Pharmacy` |
 | `PAYSTACK_PUBLIC_KEY` | `pk_test_…` (your test public key) |
 | `PAYSTACK_SECRET_KEY` | `sk_test_…` (your test secret key) |

@@ -45,7 +45,7 @@ require_once __DIR__ . '/../layout/header.php';
 <?php if ($status === 'rejected'): ?>
     <p class="error-message"><strong>SafeMed cannot give you the medicines in this order.</strong>
         <?= $order['review_note'] ? 'Reason: ' . e($order['review_note']) : '' ?>
-        <?= !empty($order['email_sent']) ? '<br>This explanation was also emailed to ' . e($order['customer_email']) . '.' : '<br>We are sending this explanation to ' . e($order['customer_email']) . '.' ?>
+        <?= !empty($order['email_sent']) ? '<br>This explanation was also emailed to ' . e($order['customer_email']) . '.' : '' ?>
         <br>You were not charged. The items are in your cart, so you can <a href="../cart.php">check out again</a> with a clear photo of a signed prescription.</p>
 <?php elseif ($refusedItems = order_refused_items($order)): ?>
     <div class="error-message"><strong>We cannot sell you these medicine(s), so they were left out of this order:</strong>
@@ -55,7 +55,7 @@ require_once __DIR__ . '/../layout/header.php';
             <?php endforeach; ?>
         </ul>
         You will not be charged for them, and they are still in <a href="../cart.php">your cart</a>.
-        <?= !empty($order['email_sent']) ? 'This explanation was also emailed to ' . e($order['customer_email']) . '.' : 'We are sending this explanation to ' . e($order['customer_email']) . '.' ?>
+        <?= !empty($order['email_sent']) ? 'This explanation was also emailed to ' . e($order['customer_email']) . '.' : '' ?>
         <br>The medicines below are approved: choose delivery or pickup and pay for them.
     </div>
 <?php elseif ($order['review_note'] && $order['review_source'] === 'pharmacist'): ?>
@@ -99,7 +99,7 @@ require_once __DIR__ . '/../layout/header.php';
 </section>
 
 <?php if ($status === 'pending_review'): ?>
-    <p class="notice">⏳ Our automatic prescription check is busy right now. <a href="order_details.php?order_id=<?= (int)$order['order_id'] ?>">Refresh this page</a> in a minute to finish the check.</p>
+    <p class="notice">⏳ Your prescription has been received and is being checked automatically (signature, doctor's directions and your symptoms). This usually takes a few minutes. <a href="order_details.php?order_id=<?= (int)$order['order_id'] ?>">Refresh this page</a> to see the result<?= email_is_configured() ? ', or wait for our email' : '' ?>. You will only pay once it is approved.</p>
 <?php endif; ?>
 
 <?php if ($status === 'approved'): ?>
