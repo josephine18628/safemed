@@ -32,6 +32,18 @@ class OrderController {
         return $this->orderModel->getPendingOrderIds($limit);
     }
 
+    public function claimPendingOrder($order_id) {
+        return $this->orderModel->claimPendingOrder($order_id);
+    }
+
+    public function cancelSameCheckoutOrders($order_id, $note) {
+        return $this->orderModel->cancelSameCheckoutOrders($order_id, $note);
+    }
+
+    public function getSameCheckoutOrders($order_id) {
+        return $this->orderModel->getSameCheckoutOrders($order_id);
+    }
+
     public function markEmailSent($order_id) {
         return $this->orderModel->markEmailSent($order_id);
     }

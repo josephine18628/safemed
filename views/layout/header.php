@@ -3,13 +3,6 @@ require_once __DIR__ . '/../../controllers/CartController.php';
 require_once __DIR__ . '/../../controllers/OrderController.php';
 require_once __DIR__ . '/../../core/helpers.php';
 
-// Finish any prescription check that could not complete earlier (at most once a minute)
-try {
-    recheck_due_pending_orders();
-} catch (Throwable $e) {
-    error_log('Background prescription re-check failed: ' . $e->getMessage());
-}
-
 // Keeps what the visitor typed in the search box after they search.
 $headerQuery = filter_input(INPUT_GET, 'user_query', FILTER_UNSAFE_RAW);
 $headerQuery = is_string($headerQuery) ? $headerQuery : '';
@@ -33,10 +26,15 @@ if (is_admin()) {
 <html lang="en">
 <head>
     <meta charset="utf-8">
+    <?php /* Relative links in the pages are written for their real folder; with clean
+             addresses the address bar shows a different folder, so tell the browser the real one */ ?>
+    <base href="<?= e(rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/')) ?>/">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>SafeMed — Pharmacy</title>
     <link rel="icon" href="<?= ROOT_PREFIX ?>images/logo.svg" type="image/svg+xml">
     <link rel="stylesheet" href="<?= ROOT_PREFIX ?>css/style.css">
+    <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
+    <meta name="check-url" content="<?= ROOT_PREFIX ?>actions/check_prescription_action.php">
 </head>
 <body>
 <header>

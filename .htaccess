@@ -2,4 +2,39 @@
 <FilesMatch "^\.">
     Require all denied
 </FilesMatch>
-Options -Indexes
+Options -Indexes -MultiViews
+
+# ── Clean page addresses ────────────────────────────────────────────────
+# Visitors see  /checkout  /cart  /account/my_account  /admin/orders
+# instead of    /views/checkout.php  /views/cart.php  ...
+# Works on Render (site at "/") and on XAMPP in a sub-folder (e.g. /safemed/safemed/).
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # BASE = the folder the site lives in ("/" on Render)
+    # (CLEAN_URLS tells the PHP code that clean addresses are switched on)
+    RewriteCond $0#%{REQUEST_URI} ^([^#]*)#(.*)\1$
+    RewriteRule ^.*$ - [E=BASE:%2,E=CLEAN_URLS:1]
+
+    # 1. /index.php  ->  /            (keeps ?type=... etc.)
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s\S*/index\.php[\s?]
+    RewriteRule ^index\.php$ %{ENV:BASE} [R=301,L]
+
+    # 2. /views/checkout.php  ->  /checkout   (address typed or linked with the folder name)
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{THE_REQUEST} \s\S*?/views/([^\s?]+?)\.php[\s?]
+    RewriteRule ^views/ %{ENV:BASE}%1 [R=301,L,NE]
+
+    # 3. /cart.php or /account/order_details.php (relative links)  ->  /cart, /account/order_details
+    RewriteCond %{REQUEST_METHOD} =GET
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{DOCUMENT_ROOT}%{ENV:BASE}views/$1.php -f
+    RewriteRule ^(.+)\.php$ %{ENV:BASE}$1 [R=301,L,NE]
+
+    # 4. Serve the clean address from the real file (the address bar keeps the clean one)
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{DOCUMENT_ROOT}%{ENV:BASE}views/$1.php -f
+    RewriteRule ^(.+?)/?$ views/$1.php [L,QSA]
+</IfModule>

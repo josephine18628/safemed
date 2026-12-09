@@ -142,7 +142,7 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName, $symp
         return $refuseAll('The uploaded image is not a medical prescription.');
     }
     if (!empty($report['signs_of_tampering'])) {
-        $reason = 'The prescription appears to have been altered or is not genuine, so we cannot sell you any medicine on this order. If this is a mistake, please visit the pharmacy with your original prescription.';
+        $reason = 'The prescription appears to have been altered or is not genuine, so we cannot sell you any medicine from this checkout (any multivitamins or over-the-counter medicines ordered with it have been cancelled too). If this is a mistake, please visit the pharmacy with your original prescription.';
         return ['decision' => 'suspicious', 'approved' => [], 'refused' => array_fill_keys($all, $reason), 'reasons' => [$reason], 'report' => $report];
     }
     if (empty($report['readable']) || ($report['confidence'] ?? 'low') === 'low') {
@@ -251,7 +251,8 @@ function send_email($toEmail, $toName, $subject, $textBody) {
         // Mailjet answers 200 per message with Status "success" or "error"
         $mailjetFailed = $service === 'Mailjet' && ($response['Messages'][0]['Status'] ?? 'success') !== 'success';
         if ($status >= 200 && $status < 300 && !$mailjetFailed) {
-            email_status_save(true, 'Working (' . $service . ', sending as ' . MAIL_FROM_EMAIL . ').');
+            $messageId = $response['Messages'][0]['To'][0]['MessageID'] ?? null;
+            email_status_save(true, $service . ' accepted the last email (to ' . $toEmail . ', "' . $subject . '").', $messageId);
             return true;
         }
         $detail = (string)($response['message'] ?? $response['ErrorMessage'] ?? ($response['Messages'][0]['Errors'][0]['ErrorMessage'] ?? ''));
@@ -283,8 +284,38 @@ function explain_email_error($service, $status, $detail, $curlError) {
 }
 
 // Remembers the last email result, for the admin Orders page
-function email_status_save($ok, $message) {
-    @file_put_contents(__DIR__ . '/../error/email_status.json', json_encode(['ok' => $ok, 'message' => $message, 'time' => date('Y-m-d H:i:s')]));
+function email_status_save($ok, $message, $messageId = null) {
+    @file_put_contents(__DIR__ . '/../error/email_status.json', json_encode(['ok' => $ok, 'message' => $message, 'message_id' => $messageId, 'time' => date('Y-m-d H:i:s')]));
+}
+
+// Asks Mailjet what happened to an email it accepted: delivered, still queued, blocked,
+// bounced or marked as spam. Returns a plain-English line for the admin, or null.
+function mailjet_delivery_status($messageId) {
+    if (!$messageId || MAILJET_API_KEY === '' || MAILJET_SECRET_KEY === '') {
+        return null;
+    }
+    $ch = curl_init(rtrim(env_value('MAILJET_API_URL', 'https://api.mailjet.com'), '/') . '/v3/REST/message/' . rawurlencode((string)$messageId));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_USERPWD => MAILJET_API_KEY . ':' . MAILJET_SECRET_KEY, CURLOPT_TIMEOUT => 10]);
+    $raw = curl_exec($ch);
+    curl_close($ch);
+    $state = strtolower((string)(json_decode((string)$raw, true)['Data'][0]['Status'] ?? ''));
+    $explain = [
+        'sent'        => 'delivered to the recipient\'s mail server. If it is not in the inbox, look in Spam / Promotions / Updates and mark it "Not spam".',
+        'opened'      => 'delivered and opened.',
+        'clicked'     => 'delivered and opened.',
+        'queued'      => 'still queued at Mailjet. New Mailjet accounts are often held for a short review: check your Mailjet inbox/dashboard for an account activation or review message.',
+        'deferred'    => 'delayed by the recipient\'s server; Mailjet keeps retrying.',
+        'blocked'     => 'BLOCKED by Mailjet, so it was never sent. This usually means the account is still under review or the sender address is not validated: open Mailjet → Statistics / Message history and the account dashboard to see why.',
+        'softbounced' => 'bounced (temporary problem at the recipient).',
+        'hardbounced' => 'bounced: the address does not exist.',
+        'bounce'      => 'bounced.',
+        'spam'        => 'reported as spam by the recipient\'s provider.',
+        'unsub'       => 'not sent: the recipient unsubscribed.',
+    ];
+    if ($state === '') {
+        return 'Mailjet has no delivery status for it yet (try again in a minute).';
+    }
+    return 'Mailjet delivery status: ' . $state . ' — ' . ($explain[$state] ?? 'see Mailjet → Statistics for details.');
 }
 
 function email_status_read() {
@@ -356,12 +387,16 @@ function send_order_explanation_email($order) {
    or rejects it. A rejected order puts the items back in the customer's cart and
    emails the reason. Returns the new status, or 'pending_review' if the AI service
    still cannot be reached. */
-function recheck_pending_order($order_id) {
+function recheck_pending_order($order_id, $emailApproval = true) {
     require_once __DIR__ . '/../controllers/OrderController.php';
     $controller = new OrderController();
     $order = $controller->getOrderById($order_id);
     if (!$order || $order['order_status'] !== 'pending_review') {
         return $order ? $order['order_status'] : false;
+    }
+    // Only one check at a time per order (the page and the admin page may both ask)
+    if (!$controller->claimPendingOrder($order_id)) {
+        return 'pending_review';
     }
     $image = $controller->getPrescriptionImage($order_id);
     $rxItems = [];
@@ -385,7 +420,9 @@ function recheck_pending_order($order_id) {
     }
     if ($scan['decision'] === 'approve') {
         $controller->systemDecide($order_id, 'approved', 'Prescription checked automatically: signed, directions correct and fits the symptoms.', $scan['report']);
-        send_approval_email($controller->getOrderById($order_id));
+        if ($emailApproval) {
+            send_approval_email($controller->getOrderById($order_id));
+        }
         return 'approved';
     }
     // Medicines that passed + every non-prescription medicine stay; the rest are taken out
@@ -399,6 +436,11 @@ function recheck_pending_order($order_id) {
         $controller->systemDecide($order_id, 'approved', 'Partly approved: some prescription medicines were refused.', $scan['report']);
     } else {
         $controller->systemDecide($order_id, 'rejected', implode(' ', $scan['reasons']), $scan['report']);
+    }
+    if ($scan['decision'] === 'suspicious') {
+        // A forged-looking prescription: the unpaid multivitamin / OTC order placed at the same
+        // checkout is cancelled too, and the email says so
+        $controller->cancelSameCheckoutOrders($order_id, 'Cancelled: placed together with a prescription that appears to have been altered.');
     }
     $controller->restoreCart($order_id, $keepsSomething ? $refused : null);
     if (send_order_explanation_email($controller->getOrderById($order_id))) {
@@ -447,7 +489,7 @@ function shrink_image_for_ai($data, $mime) {
     }
     $w = imagesx($img);
     $h = imagesy($img);
-    $max = 1568;
+    $max = 1280;   // enough to read handwriting, and faster to send and process
     if ($w <= $max && $h <= $max && strlen($data) <= 3 * 1024 * 1024) {
         imagedestroy($img);
         return ['data' => $data, 'mime' => $mime];
@@ -564,18 +606,27 @@ function gemini_request($content, $maxTokens) {
             $parts[] = ['text' => $block['text']];
         }
     }
-    $body = json_encode([
-        'contents'         => [['role' => 'user', 'parts' => $parts]],
-        // Newer Gemini models "think" before answering and that uses output tokens too
-        'generationConfig' => ['maxOutputTokens' => max(8192, $maxTokens)],
-    ]);
+    $hasImage = false;
+    foreach ($content as $block) {
+        $hasImage = $hasImage || $block['type'] === 'image';
+    }
+    $simple = false;   // true = send the plainest request (if a model rejects the speed settings)
     $base = rtrim(env_value('GEMINI_API_URL', 'https://generativelanguage.googleapis.com'), '/') . '/v1beta/models/';
     $error = 'No Gemini model could be used.';
     foreach (gemini_model_candidates() as $model) {
         for ($attempt = 1; $attempt <= 3; $attempt++) {
             if ($attempt > 1) {
-                sleep($attempt);                 // wait 2 s, then 3 s
+                sleep(1);
             }
+            // Speed: keep the model's "thinking" short and ask for JSON directly
+            $config = ['maxOutputTokens' => max(4096, $maxTokens)];
+            if (!$simple) {
+                $config['thinkingConfig'] = preg_match('/^gemini-2/', $model) ? ['thinkingBudget' => 0] : ['thinkingLevel' => 'low'];
+                if ($hasImage) {
+                    $config['responseMimeType'] = 'application/json';
+                }
+            }
+            $body = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $config]);
             $ch = curl_init($base . rawurlencode($model) . ':generateContent');
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
@@ -583,7 +634,7 @@ function gemini_request($content, $maxTokens) {
                 CURLOPT_HTTPHEADER     => ['x-goog-api-key: ' . GEMINI_API_KEY, 'content-type: application/json'],
                 CURLOPT_POSTFIELDS     => $body,
                 CURLOPT_CONNECTTIMEOUT => 15,
-                CURLOPT_TIMEOUT        => 90,
+                CURLOPT_TIMEOUT        => 60,
             ]);
             $raw = curl_exec($ch);
             $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -629,6 +680,10 @@ function gemini_request($content, $maxTokens) {
             }
             if ($status >= 500) {
                 $error = 'Gemini is busy or down (HTTP ' . $status . ').';
+                continue;
+            }
+            if ($status === 400 && !$simple && preg_match('/thinking|responseMimeType|generation_config|generationConfig/i', $apiMessage)) {
+                $simple = true;                  // this model does not take the speed settings: retry without
                 continue;
             }
             $error = 'Gemini refused the request (HTTP ' . $status . ($apiMessage !== '' ? ': ' . $apiMessage : '') . ').';
@@ -737,9 +792,9 @@ function send_approval_email($order) {
     return send_email($order['customer_email'], $order['customer_name'], 'SafeMed: order #' . (int)$order['invoice_no'] . ' approved, ready to pay', $body);
 }
 
-/* Keeps "Checking your prescription" orders moving without anyone pressing anything.
-   Called from the page header on any visit to the site; runs at most once a minute and
-   handles up to 2 waiting orders, oldest first. */
+/* Finishes up to 2 waiting orders, oldest first (at most once a minute). Not called on
+   page loads any more, because it made those pages slow; the pages now ask for checks in
+   the background through actions/check_prescription_action.php. */
 function recheck_due_pending_orders() {
     $stamp = __DIR__ . '/../error/last_recheck.txt';
     if (!ai_is_configured() || (file_exists($stamp) && time() - filemtime($stamp) < 60)) {
