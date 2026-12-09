@@ -311,6 +311,49 @@ class OrderClass extends Database {
         return array_map('intval', array_column($result->fetch_all(MYSQLI_ASSOC), 'order_id'));
     }
 
+    // Marks a waiting order as "being checked now" so two requests never check it at once.
+    // A claim older than 2 minutes counts as abandoned. Returns true if this request got it.
+    public function claimPendingOrder($order_id) {
+        $now = date('Y-m-d H:i:s');
+        $stale = date('Y-m-d H:i:s', time() - 120);
+        $stmt = $this->conn->prepare("UPDATE orders SET reviewed_at = ? WHERE order_id = ? AND order_status = 'pending_review' AND (reviewed_at IS NULL OR reviewed_at < ?)");
+        $stmt->bind_param('sis', $now, $order_id, $stale);
+        $stmt->execute();
+        $claimed = $stmt->affected_rows === 1;
+        $stmt->close();
+        return $claimed;
+    }
+
+    // Cancels the customer's other UNPAID approved order placed in the same checkout
+    // (within 10 seconds of this one), e.g. the multivitamin / OTC part of the cart.
+    public function cancelSameCheckoutOrders($order_id, $note) {
+        $stmt = $this->conn->prepare(
+            "UPDATE orders o JOIN orders x ON x.order_id = ?
+                SET o.order_status = 'cancelled', o.review_note = ?
+              WHERE o.customer_id = x.customer_id AND o.order_id <> x.order_id
+                AND o.order_status = 'approved'
+                AND ABS(TIMESTAMPDIFF(SECOND, o.order_date, x.order_date)) <= 10"
+        );
+        $stmt->bind_param('is', $order_id, $note);
+        $stmt->execute();
+        $stmt->close();
+    }
+
+    // The customer's other orders placed in the same checkout (within 10 seconds)
+    public function getSameCheckoutOrders($order_id) {
+        $stmt = $this->conn->prepare(
+            "SELECT o.order_id, o.invoice_no, o.order_status FROM orders o JOIN orders x ON x.order_id = ?
+              WHERE o.customer_id = x.customer_id AND o.order_id <> x.order_id
+                AND ABS(TIMESTAMPDIFF(SECOND, o.order_date, x.order_date)) <= 10
+              ORDER BY o.order_id"
+        );
+        $stmt->bind_param('i', $order_id);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+        return $rows;
+    }
+
     public function markEmailSent($order_id) {
         $stmt = $this->conn->prepare('UPDATE orders SET email_sent = 1 WHERE order_id = ?');
         $stmt->bind_param('i', $order_id);

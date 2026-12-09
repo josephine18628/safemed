@@ -10,11 +10,6 @@ if (!$order) {
     $_SESSION['error'] = 'Order not found.';
     redirect('my_account.php');
 }
-// An order left waiting by the old pharmacist step is finished automatically now
-if ($order['order_status'] === 'pending_review') {
-    recheck_pending_order((int)$order['order_id']);
-    $order = (new OrderController())->getCustomerOrder($orderId, (int)$_SESSION['customer_id']);
-}
 // A rejection whose email could not be sent earlier is emailed now
 if (($order['order_status'] === 'rejected' || !empty($order['refused_items'])) && empty($order['email_sent'])) {
     resend_rejection_emails((int)$_SESSION['customer_id']);
@@ -98,8 +93,20 @@ require_once __DIR__ . '/../layout/header.php';
     <?php endif; ?>
 </section>
 
+<?php foreach ((new OrderController())->getSameCheckoutOrders((int)$order['order_id']) as $sibling): ?>
+    <p class="notice">From the same checkout: <a href="order_details.php?order_id=<?= (int)$sibling['order_id'] ?>">order #<?= (int)$sibling['invoice_no'] ?></a>
+        — <?= e(status_label($sibling['order_status'])) ?><?= $sibling['order_status'] === 'approved' ? ' (open it to pay)' : '' ?>.</p>
+<?php endforeach; ?>
 <?php if ($status === 'pending_review'): ?>
-    <p class="notice">⏳ Your prescription has been received and is being checked automatically (signature, doctor's directions and your symptoms). This usually takes a few minutes. <a href="order_details.php?order_id=<?= (int)$order['order_id'] ?>">Refresh this page</a> to see the result<?= email_is_configured() ? ', or wait for our email' : '' ?>. You will only pay once it is approved.</p>
+    <div class="checking" data-check-order="<?= (int)$order['order_id'] ?>">
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+            <strong>Checking your prescription…</strong><br>
+            We are reading your prescription and checking the doctor's signature, the directions for each medicine and your symptoms.
+            This usually takes under a minute, and this page updates by itself. You only pay once it is approved.
+        </div>
+    </div>
+    <p class="notice" hidden>⏳ Your prescription has been received and is being checked automatically (signature, doctor's directions and your symptoms). This usually takes a few minutes. <a href="order_details.php?order_id=<?= (int)$order['order_id'] ?>">Refresh this page</a> to see the result<?= email_is_configured() ? ', or wait for our email' : '' ?>. You will only pay once it is approved.</p>
 <?php endif; ?>
 
 <?php if ($status === 'approved'): ?>
@@ -140,4 +147,6 @@ require_once __DIR__ . '/../layout/header.php';
 <?php endif; ?>
 
 <script src="../../js/pay.js"></script>
+<script>document.body.setAttribute('data-watching-order', '1');</script>
+<script src="../../js/prescription_check.js"></script>
 <?php require_once __DIR__ . '/../layout/footer.php'; ?>

@@ -108,8 +108,41 @@ function get_ip() {
 }
 
 function redirect($url) {
-    header('Location: ' . $url);
+    header('Location: ' . page_url($url));
     exit;
+}
+
+// Turns a link written relative to the current PHP file (e.g. '../views/cart.php') into an
+// absolute address. With clean addresses switched on (.htaccess), page files are shown
+// without "views/" and ".php": /views/account/order_details.php?x=1 -> /account/order_details?x=1
+function page_url($url) {
+    if (preg_match('#^(https?:)?//#', $url) || $url === '' || $url[0] === '/') {
+        $absolute = $url;
+    } else {
+        // resolve against the real folder of the running script, not the (clean) address
+        $parts = explode('/', rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/') . '/' . $url);
+        $out = [];
+        foreach ($parts as $part) {
+            if ($part === '..') {
+                array_pop($out);
+            } elseif ($part !== '.') {
+                $out[] = $part;
+            }
+        }
+        $absolute = implode('/', $out);
+        if ($absolute === '' || $absolute[0] !== '/') {
+            $absolute = '/' . $absolute;
+        }
+    }
+    if (clean_urls_on()) {
+        $absolute = preg_replace('#/views/([^?\#]+?)\.php(?=$|[?\#])#', '/$1', $absolute);
+        $absolute = preg_replace('#/index\.php(?=$|[?\#])#', '/', $absolute);
+    }
+    return $absolute;
+}
+
+function clean_urls_on() {
+    return !empty($_SERVER['CLEAN_URLS']) || !empty($_SERVER['REDIRECT_CLEAN_URLS']);
 }
 
 function is_logged_in() {

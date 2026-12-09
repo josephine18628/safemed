@@ -7,7 +7,7 @@ require_once __DIR__ . '/../../controllers/OrderController.php';
 require_admin();
 resend_rejection_emails();   // catch up on any rejection email that failed earlier
 
-$tabs = ['paid' => 'Paid — to dispense', 'pending_review' => 'Older orders awaiting check', 'approved' => 'Approved (unpaid)',
+$tabs = ['paid' => 'Paid — to dispense', 'pending_review' => 'Checking prescription', 'approved' => 'Approved (unpaid)',
          'ready' => 'Ready / out for delivery', 'completed' => 'Completed', 'rejected' => 'Rejected', 'cancelled' => 'Cancelled', '' => 'All'];
 $status = $_GET['status'] ?? 'paid';
 if (!array_key_exists($status, $tabs)) {
@@ -25,7 +25,7 @@ require_once __DIR__ . '/../layout/header.php';
     <h2>Automatic prescription check</h2>
     <?php $waiting = count((new OrderController())->getPendingOrderIds(500)); ?>
     <?php if ($waiting > 0): ?>
-        <p class="notice">⏳ <?= $waiting ?> order(s) are waiting for the automatic check. They are re-checked automatically about once a minute while the site is in use; if this number does not go down, the message below says why.</p>
+        <p class="notice">⏳ <?= $waiting ?> order(s) are waiting for the automatic check. They are checked automatically while this page is open; if this number does not go down, the message below says why.</p>
     <?php endif; ?>
     <?php if (!ai_is_configured()): ?>
         <p class="error-message"><strong>Switched off:</strong> add GEMINI_API_KEY (Google AI Studio) or ANTHROPIC_API_KEY in Render → Environment, then redeploy. Until then, prescription orders wait in "Checking your prescription".</p>
@@ -51,7 +51,9 @@ require_once __DIR__ . '/../layout/header.php';
 <?php elseif ($emailStatus !== null && !$emailStatus['ok']): ?>
     <p class="error-message">❌ Last email failed (<?= e(date('j M, g:i a', strtotime($emailStatus['time']))) ?>): <?= e($emailStatus['message']) ?></p>
 <?php elseif ($emailStatus !== null): ?>
-    <p class="success-message">✅ Emails: <?= e($emailStatus['message']) ?></p>
+    <p class="success-message">✅ Emails: <?= e($emailStatus['message']) ?>
+        <?php $delivery = mailjet_delivery_status($emailStatus['message_id'] ?? null); ?>
+        <?= $delivery ? '<br>' . e($delivery) : '' ?></p>
 <?php endif; ?>
 
 <nav class="tabs">
@@ -82,4 +84,8 @@ require_once __DIR__ . '/../layout/header.php';
         <?php endforeach; ?>
     </tbody>
 </table>
+<?php foreach ((new OrderController())->getPendingOrderIds(20) as $waitingId): ?>
+    <span hidden data-check-order="<?= (int)$waitingId ?>"></span>
+<?php endforeach; ?>
+<script src="../../js/prescription_check.js"></script>
 <?php require_once __DIR__ . '/../layout/footer.php'; ?>
