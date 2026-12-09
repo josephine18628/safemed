@@ -200,3 +200,14 @@ FROM (
 JOIN `categories` c ON c.cat_name = s.cat
 JOIN `brands` b ON b.brand_name = s.brand
 WHERE NOT EXISTS (SELECT 1 FROM `products`);
+
+-- Every email the site tries to send (customer refusals, approvals, tests), for the admin page
+CREATE TABLE IF NOT EXISTS `email_log` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `sent_at` datetime NOT NULL,
+  `to_email` varchar(100) NOT NULL,
+  `subject` varchar(200) NOT NULL,
+  `ok` tinyint(1) NOT NULL DEFAULT 0,
+  `detail` varchar(500) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+);

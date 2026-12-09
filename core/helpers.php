@@ -194,6 +194,18 @@ function scan_prescription($imageData, $mime, $medicineNames, $doctorName, $symp
    ============================================================ */
 // Returns true if Brevo accepted the email. Never stops the page if email fails.
 function send_email($toEmail, $toName, $subject, $textBody) {
+    $ok = send_email_now($toEmail, $toName, $subject, $textBody);
+    try {
+        require_once __DIR__ . '/../classes/EmailLogClass.php';
+        $status = email_status_read();
+        (new EmailLogClass())->add($toEmail, $subject, $ok, $status['message'] ?? '');
+    } catch (Throwable $e) {
+        error_log('Could not write the email log: ' . $e->getMessage());
+    }
+    return $ok;
+}
+
+function send_email_now($toEmail, $toName, $subject, $textBody) {
     if (!email_is_configured()) {
         error_log('Email not sent (no email service set up: add MAILJET_API_KEY + MAILJET_SECRET_KEY or BREVO_API_KEY, and MAIL_FROM_EMAIL): ' . $subject . ' -> ' . $toEmail);
         email_status_save(false, 'No email service is set up.');
@@ -473,9 +485,7 @@ function recheck_pending_order($order_id, $emailApproval = true) {
     }
     if ($scan['decision'] === 'approve') {
         $controller->systemDecide($order_id, 'approved', 'Prescription checked automatically: signed, directions correct and fits the symptoms.', $scan['report']);
-        if ($emailApproval) {
-            send_approval_email($controller->getOrderById($order_id));
-        }
+        send_approval_email($controller->getOrderById($order_id));   // a written record for the customer
         return 'approved';
     }
     // Medicines that passed + every non-prescription medicine stay; the rest are taken out
@@ -839,7 +849,7 @@ function send_approval_email($order) {
         $items[] = '- ' . $item['product_title'] . ' x ' . (int)$item['qty'];
     }
     $body = 'Dear ' . $order['customer_name'] . ",\n\n"
-          . 'Good news: your prescription for order #' . (int)$order['invoice_no'] . " has been verified and your order is approved:\n"
+          . 'Good news: your order #' . (int)$order['invoice_no'] . " has been checked and approved:\n"
           . implode("\n", $items) . "\n\n"
           . "To receive your medicines, log in to SafeMed, open My account > My orders, choose delivery or pickup and pay.\n\n"
           . "SafeMed Pharmacy, Accra";
