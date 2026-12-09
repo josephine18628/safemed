@@ -141,6 +141,19 @@ function page_url($url) {
     return $absolute;
 }
 
+// Rewrites every page link in a finished HTML page (href/action) to its clean address, so
+// browsers never request the old /views/....php form (which some may remember a wrong
+// redirect for). Links to actions/, css/, images/ and other real files are left alone.
+function clean_links_in_html($html) {
+    if (!clean_urls_on()) {
+        return $html;
+    }
+    return preg_replace_callback('#\b(href|action)="([^"]*?\.php(?:\?[^"]*)?)"#', function ($m) {
+        $url = html_entity_decode($m[2], ENT_QUOTES, 'UTF-8');
+        return $m[1] . '="' . htmlspecialchars(page_url($url), ENT_QUOTES, 'UTF-8') . '"';
+    }, $html);
+}
+
 function clean_urls_on() {
     return !empty($_SERVER['CLEAN_URLS']) || !empty($_SERVER['REDIRECT_CLEAN_URLS']);
 }
