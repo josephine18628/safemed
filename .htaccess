@@ -16,22 +16,35 @@ Options -Indexes -MultiViews
     RewriteCond $0#%{REQUEST_URI} ^([^#]*)#(.*)\1$
     RewriteRule ^.*$ - [E=BASE:%2,E=CLEAN_URLS:1]
 
+    # SITE = the address the visitor used, e.g. https://safemed-m47d.onrender.com
+    # Redirects must use it: behind Render's proxy Apache itself only sees
+    # http on port 10000, and a redirect to that address cannot be reached.
+    RewriteRule ^ - [E=PROTO:http]
+    RewriteCond %{HTTP:X-Forwarded-Proto} ^https [NC,OR]
+    RewriteCond %{HTTPS} =on
+    RewriteRule ^ - [E=PROTO:https]
+    RewriteRule ^ - [E=SITE:%{ENV:PROTO}://%{HTTP_HOST}]
+
+    # 0. A folder without its final "/" (Apache would add it using the internal port)
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^(.*[^/])$ %{ENV:SITE}%{ENV:BASE}$1/ [R=302,L]
+
     # 1. /index.php  ->  /            (keeps ?type=... etc.)
     RewriteCond %{REQUEST_METHOD} =GET
     RewriteCond %{THE_REQUEST} \s\S*/index\.php[\s?]
-    RewriteRule ^index\.php$ %{ENV:BASE} [R=301,L]
+    RewriteRule ^index\.php$ %{ENV:SITE}%{ENV:BASE} [R=302,L]
 
     # 2. /views/checkout.php  ->  /checkout   (address typed or linked with the folder name)
     RewriteCond %{REQUEST_METHOD} =GET
     RewriteCond %{THE_REQUEST} \s\S*?/views/([^\s?]+?)\.php[\s?]
-    RewriteRule ^views/ %{ENV:BASE}%1 [R=301,L,NE]
+    RewriteRule ^views/ %{ENV:SITE}%{ENV:BASE}%1 [R=302,L,NE]
 
     # 3. /cart.php or /account/order_details.php (relative links)  ->  /cart, /account/order_details
     RewriteCond %{REQUEST_METHOD} =GET
     RewriteCond %{ENV:REDIRECT_STATUS} ^$
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteCond %{DOCUMENT_ROOT}%{ENV:BASE}views/$1.php -f
-    RewriteRule ^(.+)\.php$ %{ENV:BASE}$1 [R=301,L,NE]
+    RewriteRule ^(.+)\.php$ %{ENV:SITE}%{ENV:BASE}$1 [R=302,L,NE]
 
     # 4. Serve the clean address from the real file (the address bar keeps the clean one)
     RewriteCond %{REQUEST_FILENAME} !-f
