@@ -48,7 +48,7 @@ class Database {
     // this creates every table from database/safemed.sql and adds the starter medicines.
     // A small marker file remembers that the check passed, so later requests skip it.
     private static function ensureTables($conn) {
-        $marker = sys_get_temp_dir() . '/safemed_tables_v3_' . md5(DB_HOST . DB_NAME);
+        $marker = sys_get_temp_dir() . '/safemed_tables_v4_' . md5(DB_HOST . DB_NAME);
         if (is_file($marker)) {
             return;
         }
@@ -71,6 +71,15 @@ class Database {
                 $conn->query("ALTER TABLE orders ADD COLUMN $column $definition");
             }
         }
+        // Version 4: a log of every email the site tries to send, shown on the admin Orders page
+        $conn->query("CREATE TABLE IF NOT EXISTS email_log (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            sent_at DATETIME NOT NULL,
+            to_email VARCHAR(100) NOT NULL,
+            subject VARCHAR(200) NOT NULL,
+            ok TINYINT(1) NOT NULL DEFAULT 0,
+            detail VARCHAR(500) DEFAULT NULL
+        )");
         @touch($marker);
     }
 

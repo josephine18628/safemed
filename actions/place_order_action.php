@@ -107,6 +107,7 @@ if ($prescription === null) {
     }
     unset($_SESSION['old_checkout']);
     if ($otcOrderId) {
+        send_approval_email($controller->getOrderById($otcOrderId));
         $_SESSION['success'] = 'Your multivitamins / over-the-counter medicines are in a separate order, #'
             . (int)$controller->getOrderById($otcOrderId)['invoice_no'] . ', which is approved and ready to pay (see My orders).';
     }
@@ -121,6 +122,8 @@ if (!$order_id) {
 }
 unset($_SESSION['old_checkout']);
 
-// 7. Tell the customer
-$_SESSION['success'] = 'Order approved. Choose delivery or pickup below and pay.';
+// 7. Tell the customer (on screen and by email)
+$emailed = send_approval_email($controller->getOrderById($order_id));
+$_SESSION['success'] = 'Order approved. Choose delivery or pickup below and pay.'
+    . ($emailed ? ' A confirmation has been emailed to ' . $_SESSION['customer_email'] . '.' : '');
 redirect('../views/account/order_details.php?order_id=' . (int)$order_id);

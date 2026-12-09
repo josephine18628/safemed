@@ -84,6 +84,28 @@ require_once __DIR__ . '/../layout/header.php';
         <?php endforeach; ?>
     </tbody>
 </table>
+<?php require_once __DIR__ . '/../../classes/EmailLogClass.php'; $recentEmails = (new EmailLogClass())->latest(10); ?>
+<section class="checkout-box">
+    <h2>Recent emails</h2>
+    <?php if (empty($recentEmails)): ?>
+        <p>No emails have been sent yet.</p>
+    <?php else: ?>
+        <table>
+            <thead><tr><th>When</th><th>To</th><th>Subject</th><th>Result</th></tr></thead>
+            <tbody>
+            <?php foreach ($recentEmails as $m): ?>
+                <tr>
+                    <td><?= e(date('j M, g:i a', strtotime($m['sent_at']))) ?></td>
+                    <td><?= e($m['to_email']) ?></td>
+                    <td><?= e($m['subject']) ?></td>
+                    <td><?= $m['ok'] ? '✅ sent' : '❌ ' . e($m['detail']) ?></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody>
+        </table>
+        <p class="meta">"Sent" means it left the site. With the Gmail relay, every sent email also appears in the <strong>Sent</strong> folder of the Gmail account that owns the script.</p>
+    <?php endif; ?>
+</section>
 <?php foreach ((new OrderController())->getPendingOrderIds(20) as $waitingId): ?>
     <span hidden data-check-order="<?= (int)$waitingId ?>"></span>
 <?php endforeach; ?>
