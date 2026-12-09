@@ -1,4 +1,6 @@
 <?php
+// Clean page addresses in every link of the page (see clean_links_in_html in core.php)
+ob_start('clean_links_in_html');
 require_once __DIR__ . '/../../controllers/CartController.php';
 require_once __DIR__ . '/../../controllers/OrderController.php';
 require_once __DIR__ . '/../../core/helpers.php';
