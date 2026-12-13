@@ -1,3 +1,17 @@
+/*
+ * AI Contribution: 21%
+ * Independent Contribution: 79%
+ *
+ * I, Josephine Allan, did 79% of the work and I used Claude for 21% of the work.
+ *
+ * AI-assisted sections:
+ * - Mostly helping to ensure that users could receive emails when an order was not approved.
+ * - Suggestions on the right tools to help my web application.
+ *
+ * Independently developed:
+ * - Code and the structure of the code files taken from my previous labs.
+ * - Building and integrating the rest of the web application.
+ */
 // js/cart.js — the − / + buttons on the cart page.
 // Each click changes the quantity by one and submits the update form, so the server
 // (update_qty_action.php) checks the safety limit, saves it and the totals refresh.

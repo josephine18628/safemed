@@ -1,4 +1,18 @@
 <?php
+/*
+ * AI Contribution: 21%
+ * Independent Contribution: 79%
+ *
+ * I, Josephine Allan, did 79% of the work and I used Claude for 21% of the work.
+ *
+ * AI-assisted sections:
+ * - Mostly helping to ensure that users could receive emails when an order was not approved.
+ * - Suggestions on the right tools to help my web application.
+ *
+ * Independently developed:
+ * - Code and the structure of the code files taken from my previous labs.
+ * - Building and integrating the rest of the web application.
+ */
 // Runs the automatic prescription check for one order that is "Checking your prescription".
 // Called in the background (fetch) by the order page, My orders and the admin Orders page,
 // so no page has to wait for the AI. Returns JSON: {"status": "...", "done": true|false}.
