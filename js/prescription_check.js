@@ -22,16 +22,21 @@
                 if (data.done) {
                     changed = true;
                     finish();
-                } else if (tries < 6) {
-                    // AI busy or another request is already checking it: try again shortly
-                    setTimeout(function () { check(el, tries + 1); }, 10000);
                 } else {
-                    finish();
+                    slow(el);
+                    // AI busy or another request is already checking it: try again shortly
+                    if (tries < 20) { setTimeout(function () { check(el, tries + 1); }, 15000); } else { finish(); }
                 }
             })
             .catch(function () {
-                if (tries < 6) { setTimeout(function () { check(el, tries + 1); }, 10000); } else { finish(); }
+                slow(el);
+                if (tries < 20) { setTimeout(function () { check(el, tries + 1); }, 15000); } else { finish(); }
             });
+    }
+    // Tell the customer the truth when the check is slow, instead of a spinner that never ends
+    function slow(el) {
+        var note = el.querySelector('[data-slow-note]');
+        if (note) { note.hidden = false; }
     }
     function finish() {
         pending -= 1;

@@ -104,6 +104,8 @@ require_once __DIR__ . '/../layout/header.php';
             <strong>Checking your prescription…</strong><br>
             We are reading your prescription and checking the doctor's signature, the directions for each medicine and your symptoms.
             This usually takes under a minute, and this page updates by itself. You only pay once it is approved.
+            <p class="meta" data-slow-note hidden><strong>This is taking longer than usual</strong> because the checking service is busy. We keep trying while this page is open.
+                You can also leave and come back to <a href="my_account.php">My orders</a> later: the check continues then<?= email_is_configured() ? ', and the result is emailed to you' : '' ?>.</p>
         </div>
     </div>
     <p class="notice" hidden>⏳ Your prescription has been received and is being checked automatically (signature, doctor's directions and your symptoms). This usually takes a few minutes. <a href="order_details.php?order_id=<?= (int)$order['order_id'] ?>">Refresh this page</a> to see the result<?= email_is_configured() ? ', or wait for our email' : '' ?>. You will only pay once it is approved.</p>

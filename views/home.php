@@ -50,7 +50,7 @@ require_once __DIR__ . '/layout/header.php';
            delivered to your door or ready for pickup.</p>
         <ol class="steps">
             <li><strong>Order</strong> — add medicines to your cart. Prescription medicines need a photo of your signed prescription.</li>
-            <li><strong>Instant check</strong> — vitamins and OTC medicines are approved at once; prescriptions are checked automatically for a doctor's signature.</li>
+            <li><strong>Instant check</strong> — vitamins and OTC medicines are approved at once; prescriptions are checked automatically in seconds: the doctor's signature, the directions for each medicine, and whether it suits your symptoms.</li>
             <li><strong>Pay &amp; receive</strong> — choose delivery or pickup and pay securely with Paystack.</li>
         </ol>
     </div>

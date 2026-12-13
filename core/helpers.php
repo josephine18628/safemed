@@ -552,7 +552,7 @@ function shrink_image_for_ai($data, $mime) {
     }
     $w = imagesx($img);
     $h = imagesy($img);
-    $max = 1280;   // enough to read handwriting, and faster to send and process
+    $max = 1024;   // enough to read a prescription, and faster to send and process
     if ($w <= $max && $h <= $max && strlen($data) <= 3 * 1024 * 1024) {
         imagedestroy($img);
         return ['data' => $data, 'mime' => $mime];
@@ -571,6 +571,11 @@ function shrink_image_for_ai($data, $mime) {
     return ['data' => $jpeg, 'mime' => 'image/jpeg'];
 }
 
+// Seconds left of the current check's time budget (see claude_request)
+function ai_seconds_left() {
+    return isset($GLOBALS['ai_deadline']) ? $GLOBALS['ai_deadline'] - microtime(true) : 60;
+}
+
 // True when at least one AI engine has a key
 function ai_is_configured() {
     return ANTHROPIC_API_KEY !== '' || GEMINI_API_KEY !== '';
@@ -581,6 +586,9 @@ function ai_is_configured() {
 // Claude goes first and Gemini takes over if Claude fails (e.g. no credit).
 // Returns ['ok' => bool, 'text' => reply text, 'error' => plain-English problem or ''].
 function claude_request($content, $maxTokens) {
+    // The whole check (every engine, model and retry together) must finish within this many seconds,
+    // so a customer never waits minutes when the AI service is slow or busy.
+    $GLOBALS['ai_deadline'] = microtime(true) + (int)env_value('AI_TIME_BUDGET', '45');
     $engines = [];
     if (ANTHROPIC_API_KEY !== '') {
         $engines[] = 'anthropic_request';
@@ -614,9 +622,12 @@ function anthropic_request($content, $maxTokens) {
     $url = rtrim(env_value('ANTHROPIC_API_URL', 'https://api.anthropic.com'), '/') . '/v1/messages';
     $error = '';
     foreach ($models as $model) {
-        for ($attempt = 1; $attempt <= 3; $attempt++) {
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            if (ai_seconds_left() < 6) {
+                break 2;
+            }
             if ($attempt > 1) {
-                sleep($attempt - 1);            // wait 1 s, then 2 s
+                sleep(1);
             }
             $ch = curl_init($url);
             curl_setopt_array($ch, [
@@ -624,8 +635,8 @@ function anthropic_request($content, $maxTokens) {
                 CURLOPT_POST           => true,
                 CURLOPT_HTTPHEADER     => ['x-api-key: ' . ANTHROPIC_API_KEY, 'anthropic-version: 2023-06-01', 'content-type: application/json'],
                 CURLOPT_POSTFIELDS     => json_encode(['model' => $model, 'max_tokens' => $maxTokens, 'messages' => [['role' => 'user', 'content' => $content]]]),
-                CURLOPT_CONNECTTIMEOUT => 15,
-                CURLOPT_TIMEOUT        => 60,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT        => max(5, min(35, (int)ai_seconds_left() - 2)),
             ]);
             $raw = curl_exec($ch);
             $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -676,8 +687,12 @@ function gemini_request($content, $maxTokens) {
     $simple = false;   // true = send the plainest request (if a model rejects the speed settings)
     $base = rtrim(env_value('GEMINI_API_URL', 'https://generativelanguage.googleapis.com'), '/') . '/v1beta/models/';
     $error = 'No Gemini model could be used.';
-    foreach (gemini_model_candidates() as $model) {
-        for ($attempt = 1; $attempt <= 3; $attempt++) {
+    foreach (array_slice(gemini_model_candidates(), 0, 3) as $model) {
+        for ($attempt = 1; $attempt <= 2; $attempt++) {
+            if (ai_seconds_left() < 6) {
+                $error = 'Gemini did not answer within the time limit (last problem: ' . $error . ').';
+                break 2;
+            }
             if ($attempt > 1) {
                 sleep(1);
             }
@@ -696,8 +711,8 @@ function gemini_request($content, $maxTokens) {
                 CURLOPT_POST           => true,
                 CURLOPT_HTTPHEADER     => ['x-goog-api-key: ' . GEMINI_API_KEY, 'content-type: application/json'],
                 CURLOPT_POSTFIELDS     => $body,
-                CURLOPT_CONNECTTIMEOUT => 15,
-                CURLOPT_TIMEOUT        => 60,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_TIMEOUT        => max(5, min(35, (int)ai_seconds_left() - 2)),
             ]);
             $raw = curl_exec($ch);
             $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
@@ -713,6 +728,7 @@ function gemini_request($content, $maxTokens) {
                     }
                 }
                 if ($text !== '') {
+                    @file_put_contents(__DIR__ . '/../error/gemini_last_model.txt', $model);   // try it first next time
                     return ['ok' => true, 'text' => $text, 'error' => '', 'label' => 'Gemini, model ' . $model];
                 }
                 $why = $response['promptFeedback']['blockReason'] ?? ($response['candidates'][0]['finishReason'] ?? 'empty answer');
@@ -724,7 +740,9 @@ function gemini_request($content, $maxTokens) {
             $apiMessage = (string)($response['error']['message'] ?? '');
             error_log('Gemini API failed (model ' . $model . ', HTTP ' . $status . ', try ' . $attempt . '): ' . ($apiMessage !== '' ? $apiMessage : ($curlError ?: substr((string)$raw, 0, 300))));
             if ($status === 0) {
-                $error = 'Could not reach generativelanguage.googleapis.com (' . ($curlError ?: 'network error') . ').';
+                $error = stripos($curlError, 'timed out') !== false
+                    ? 'Gemini took too long to answer (' . $model . ').'
+                    : 'Could not reach generativelanguage.googleapis.com (' . ($curlError ?: 'network error') . ').';
                 continue;
             }
             if ($status === 404) {
@@ -739,7 +757,7 @@ function gemini_request($content, $maxTokens) {
             }
             if ($status === 429) {
                 $error = 'The Gemini free-tier limit was reached for now (' . $apiMessage . '). It resets after a short while; adding billing in AI Studio raises the limit.';
-                continue;
+                continue 2;                      // the limit is per model: try the next one at once
             }
             if ($status >= 500) {
                 $error = 'Gemini is busy or down (HTTP ' . $status . ').';
@@ -770,7 +788,7 @@ function gemini_model_candidates() {
     if (!is_array($found)) {
         $found = [];
         $ch = curl_init(rtrim(env_value('GEMINI_API_URL', 'https://generativelanguage.googleapis.com'), '/') . '/v1beta/models?pageSize=1000');
-        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . GEMINI_API_KEY], CURLOPT_TIMEOUT => 20]);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . GEMINI_API_KEY], CURLOPT_TIMEOUT => 8]);
         $raw = curl_exec($ch);
         $status = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
@@ -795,7 +813,8 @@ function gemini_model_candidates() {
             @file_put_contents($cache, json_encode($found));
         }
     }
-    $names = array_merge(GEMINI_MODEL !== '' ? [GEMINI_MODEL] : [], $found, ['gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash']);
+    $last = trim((string)@file_get_contents(__DIR__ . '/../error/gemini_last_model.txt'));
+    $names = array_merge(GEMINI_MODEL !== '' ? [GEMINI_MODEL] : [], $last !== '' ? [$last] : [], $found, ['gemini-3.5-flash', 'gemini-3-flash-preview', 'gemini-2.5-flash']);
     return array_values(array_unique($names));
 }
 

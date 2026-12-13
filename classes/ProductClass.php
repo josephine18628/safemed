@@ -151,9 +151,11 @@ class ProductClass extends Database {
     }
 
     public function searchProducts($query) {
-        $like = '%' . $query . '%';
+        // Lower-case both sides: TiDB compares text case-sensitively by default,
+        // so "amoxicillin" would otherwise miss "Clavumed (Amoxicillin/Clavulanic Acid)".
+        $like = '%' . mb_strtolower($query, 'UTF-8') . '%';
         $stmt = $this->conn->prepare(
-            $this->productSelect . ' WHERE p.product_title LIKE ? OR p.product_keywords LIKE ? ORDER BY p.product_title ASC'
+            $this->productSelect . ' WHERE LOWER(p.product_title) LIKE ? OR LOWER(p.product_keywords) LIKE ? ORDER BY p.product_title ASC'
         );
         $stmt->bind_param('ss', $like, $like);
         return $this->fetchAll($stmt);
