@@ -160,11 +160,3 @@ What the admin can do:
    and pay with the test card **4084 0840 8408 4081**, any future expiry date, CVV **408**.
 5. As the admin, mark the order **ready** and then **completed**.
 
-### Good to know
-
-- **Free Render services sleep** after about 15 minutes with no visitors. The next visit takes up to a
-  minute to wake the service. Open the site before a demo.
-- PHP errors appear in Render's **Logs** tab. Locally they go to `error/error.log`.
-- TiDB auto-increment IDs can jump (for example 1, then 30001). This is normal for TiDB.
-- **Before going live** with real money, switch to the Paystack **live** keys in Render's Environment
-  (never in the code), and create new test keys, because the current ones have been shared in chat.
