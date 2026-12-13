@@ -699,7 +699,9 @@ function gemini_request($content, $maxTokens) {
             // Speed: keep the model's "thinking" short and ask for JSON directly
             $config = ['maxOutputTokens' => max(4096, $maxTokens)];
             if (!$simple) {
-                $config['thinkingConfig'] = preg_match('/^gemini-2/', $model) ? ['thinkingBudget' => 0] : ['thinkingLevel' => 'low'];
+                // Flash-Lite: "minimal" thinking, the fastest setting; other Gemini 3 models: "low"
+                $config['thinkingConfig'] = preg_match('/^gemini-2/', $model) ? ['thinkingBudget' => 0]
+                    : ['thinkingLevel' => (strpos($model, 'lite') !== false ? 'minimal' : 'low')];
                 if ($hasImage) {
                     $config['responseMimeType'] = 'application/json';
                 }
